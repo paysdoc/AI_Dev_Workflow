@@ -9,7 +9,7 @@ ADW is an agentic SDLC framework: it turns issues on GitHub, GitLab, or Jira int
 - **Cron and webhook triggers** — `trigger_cron.ts` polls every 20 s and `trigger_webhook.ts` takes HMAC-signed GitHub webhooks (optional Cloudflare tunnel), each event isolated so one failure cannot crash the trigger.
 - **Dependency-aware scheduling** — an LLM extracts `blocked by` dependencies, deferred issues are unblocked when their blocker closes, and a per-repo concurrency cap and region-overlap check limit parallel work.
 - **Plan-then-build pipeline** — plans live only in the issue's worktree; the build agent works through them with a novelty progress gate that stops builds that loop or make no progress.
-- **BDD scenario validation** — per-issue `@adw-{N}` scenarios are written alongside the plan, aligned with it, driven red-to-green by the build agent (which writes the step definitions), then frozen during the scenario fix loop and re-checked against the issue for fidelity; a boundary-tag gate fails any scenario whose `@boundary-<name>` tag is missing or names no Real Boundary declared in `.adw/scenarios.md`.
+- **BDD scenario validation** — per-issue `@adw-{N}` scenarios are written alongside the plan, one per acceptance criterion observable at a declared Real Boundary and none, with the reason stated, when the issue has no such behaviour; they are aligned with the plan, driven red-to-green by the build agent (which writes the step definitions), then frozen during the scenario fix loop and re-checked against the issue for fidelity; a boundary-tag gate fails any scenario whose `@boundary-<name>` tag is missing or names no Real Boundary declared in `.adw/scenarios.md`.
 - **Machine gates before review** — type checks, lint, build, unit tests and `@regression`/per-issue scenarios must pass first; fix loops reject suppression comments and weakened check configuration.
 - **Baseline gate** — the base branch is checked and its dev server started first; a red base or a pre-existing regression parks the workflow instead of handing it to the fix agent.
 - **Application-type-driven evidence** — `cli`, `web` (ADW-owned Playwright project) or `mobile:kotlincm` (per-workflow Android emulator and iOS simulator) decides how scenarios run and what proof is collected.
@@ -325,7 +325,7 @@ Three optional sections activate the regression-suite contract. When absent, the
 | Section | Effect when present |
 |---|---|
 | `## Per-Issue Scenario Directory` | `scenario_writer` routes per-issue output to `<value>/feature-{N}.feature` instead of the fallback directory. |
-| `## Regression Scenario Directory` | `scenario_writer` skips the `@regression` auto-promotion sweep (regression promotion becomes a deliberate human decision). |
+| `## Regression Scenario Directory` | Names the regression suite's directory. `scenario_writer` never writes into it and reads its scenarios before it nominates one of its own; the suite grows only by a Promotion that a human decides (ADR-0068). |
 | `## Vocabulary Registry` | Names the phrase registry of the regression suite. Per-issue scenarios are phrased freely (ADR-0067). |
 
 ### Scenario Promotion
