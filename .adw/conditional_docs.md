@@ -678,6 +678,8 @@
     - When working on root-level configuration: `package.json`, `tsconfig.json`, `biome.json`, `vitest.config.ts`, `README.md`, `.github/` workflows, `UBIQUITOUS_LANGUAGE.md`, `known_issues.md`, or `.adw/` project metadata files
     - When working on `.github/dependabot.yml` (the `@paysdoc/devplatform` version-update config) or `.github/adw.yml` (the ADW policy switches file)
     - When troubleshooting why a Dependabot bump PR was or wasn't picked up by ADW's triggers
+    - When updating `README.md` or `UBIQUITOUS_LANGUAGE.md` so they describe the current pipeline (scenarios only at a declared Real Boundary, single-pass Alignment instead of Plan Validation, build agent as sole step-definition author, Promotion only through a human-decided Promotion Proposal)
+    - When working on ADW's own `## Real Boundaries` list in `.adw/scenarios.md` or the Testing bullet of `.adw/coding_guidelines.md`
   - Decisions:
     - 0005
     - 0009
@@ -690,6 +692,7 @@
     - 0051
     - 0054
     - 0057
+    - 0067
 
 - app_docs/feature-9gjajh-document-phase.md
   - Owns:
