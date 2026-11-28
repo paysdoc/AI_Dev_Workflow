@@ -45,6 +45,7 @@ import { runPerIssueScenarioSweep } from './perIssueScenarioSweep';
 import { runDocsIndexSweep } from './docsIndexSweep';
 import { runPromotionProposalPass } from './promotionProposalPass';
 import { runPromotionDecisionPass } from './promotionDecisionPass';
+import { runRegressionAuditDecisionPass } from './regressionAuditDecisionPass';
 import { runUpgradeRedriveScan, buildDefaultUpgradeRedriveDeps } from './upgradeRedrive';
 import { resolveCronRepo, buildCronTargetRepoArgs } from './cronRepoResolver';
 import { listCronOpenIssues } from './cronIssueListing';
@@ -149,6 +150,12 @@ function boundPromotionDecisionPass(): (() => Promise<unknown>) | null {
   return boundary ? () => runPromotionDecisionPass({ boundary }) : null;
 }
 
+/** Same shape as boundPerIssueSweep, for the Regression Suite audit decision pass. */
+function boundRegressionAuditDecisionPass(): (() => Promise<unknown>) | null {
+  const boundary = cronBoundary;
+  return boundary ? () => runRegressionAuditDecisionPass({ boundary }) : null;
+}
+
 /**
  * Promotion Proposal dispatch: on a cadence-eligible cron cycle (cycleCount a multiple of
  * PROMOTION_PROPOSAL_INTERVAL_CYCLES, about daily) invokes the pass, which files one Promotion Proposal
@@ -196,6 +203,30 @@ export async function runPromotionDecisionTick(
     await pass();
   } catch (error) {
     log(`promotionDecisionPass: pass failed (non-fatal): ${error}`, 'error');
+  }
+}
+
+/**
+ * Regression Suite audit decision dispatch: on the Promotion Proposal decision pass's cadence (cycleCount a multiple of
+ * PROMOTION_DECISION_INTERVAL_CYCLES, about daily) invokes the pass, which acts once on each Regression Suite audit of the repo of
+ * the cron's launch GitContext that the owner closed; an open audit is never touched. Off-cadence cycles are a no-op. When no
+ * launch context is available the pass is skipped (logged), never falling back to a cwd-derived identity. Non-fatal — any escaped
+ * throw is logged and swallowed so it can never abort the cron tick. Exported (with an injectable pass) so tests can drive the
+ * cadence gate, the skip, and the swallow directly.
+ */
+export async function runRegressionAuditDecisionTick(
+  cycleCount: number,
+  pass: (() => Promise<unknown>) | null = boundRegressionAuditDecisionPass(),
+): Promise<void> {
+  if (cycleCount % PROMOTION_DECISION_INTERVAL_CYCLES !== 0) return;
+  if (pass === null) {
+    log('regressionAuditDecisionPass: no launch GitContext available — skipping pass', 'warn');
+    return;
+  }
+  try {
+    await pass();
+  } catch (error) {
+    log(`regressionAuditDecisionPass: pass failed (non-fatal): ${error}`, 'error');
   }
 }
 
@@ -454,6 +485,7 @@ export async function checkAndTrigger(boundary: LaunchBoundary | null = cronBoun
   // After the sweep: that sweep still keeps the candidates of a proposal decided in this tick, and the next one lists the
   // implementation issue that keeps the approved ones.
   await runPromotionDecisionTick(cycleCount);
+  await runRegressionAuditDecisionTick(cycleCount);
 
   // The gate and the non-fatal swallow both live inside runDocsIndexSweepTick.
   await runDocsIndexSweepTick(cycleCount);

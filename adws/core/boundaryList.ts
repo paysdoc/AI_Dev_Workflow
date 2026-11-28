@@ -44,6 +44,11 @@ export function boundaryTag(name: string): string {
   return `${BOUNDARY_TAG_PREFIX}${name}`;
 }
 
+/** Lowercase letters and digits in hyphen-separated runs, the shape every declared boundary name has. */
+export function isBoundaryName(name: string): boolean {
+  return BOUNDARY_NAME.test(name);
+}
+
 interface EntryName {
   readonly name: string;
   /** Set off by backticks or a colon, so whatever follows is its description. */

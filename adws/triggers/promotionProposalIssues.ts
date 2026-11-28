@@ -2,7 +2,8 @@
  * The Promotion Proposals and promotion implementation issues of a repository as the forge lists them, shared by the weekly
  * pass, which decides from all proposals whether to file another, the decision pass, which acts on each decided or expired
  * one, and the Per-Issue Sweep, which keeps the candidates of the undecided proposals and the scenarios of the open
- * implementation issues.
+ * implementation issues. The listings take the label they list by, so the Regression Suite audits and their removal issues
+ * are listed by the same code.
  */
 
 import type { IssueListEntry, IssueTracker } from '@paysdoc/devplatform';
@@ -14,11 +15,23 @@ import type { ImplementationIssueRef } from '../promotion/promotionImplementatio
 import type { ProposalIssueRef } from '../promotion/proposalPassDecision';
 
 /** No `sort:` qualifier: the forge's test shadow reads only `label:` and `reason:` qualifiers, and every other word as text the title or body must hold. */
-export const PROMOTION_PROPOSAL_SEARCH = `label:"${ADW_PROMOTION_PROPOSAL_LABEL}"`;
+function labelSearch(label: string): string {
+  return `label:"${label}"`;
+}
+
 /** The forge's port carries no close reason, so its issue search reads it, one listing per reason. */
-export const PROPOSAL_NOT_PLANNED_SEARCH = `${PROMOTION_PROPOSAL_SEARCH} reason:"not planned"`;
-export const PROPOSAL_COMPLETED_SEARCH = `${PROMOTION_PROPOSAL_SEARCH} reason:completed`;
-export const PROMOTION_IMPLEMENTATION_SEARCH = `label:"${ADW_REGRESSION_PROMOTION_LABEL}"`;
+function notPlannedSearch(label: string): string {
+  return `${labelSearch(label)} reason:"not planned"`;
+}
+
+function completedSearch(label: string): string {
+  return `${labelSearch(label)} reason:completed`;
+}
+
+export const PROMOTION_PROPOSAL_SEARCH = labelSearch(ADW_PROMOTION_PROPOSAL_LABEL);
+export const PROPOSAL_NOT_PLANNED_SEARCH = notPlannedSearch(ADW_PROMOTION_PROPOSAL_LABEL);
+export const PROPOSAL_COMPLETED_SEARCH = completedSearch(ADW_PROMOTION_PROPOSAL_LABEL);
+export const PROMOTION_IMPLEMENTATION_SEARCH = labelSearch(ADW_REGRESSION_PROMOTION_LABEL);
 /** About two years of weekly proposals. */
 export const PROPOSAL_LIST_LIMIT = 100;
 
@@ -52,31 +65,41 @@ export function closeReasonOf(number: number, notPlanned: ReadonlySet<number>, c
   return 'unread';
 }
 
-function closedProposalNumbers(issueTracker: IssueLister, search: string): ReadonlySet<number> {
+function closedIssueNumbers(issueTracker: IssueLister, label: string, search: string): ReadonlySet<number> {
   const closed = issueTracker.listIssues({ fields: ['number', 'labels'], state: 'closed', search, limit: PROPOSAL_LIST_LIMIT });
-  return new Set(closed.filter(carriesProposalLabel).map((entry) => entry.number));
+  return new Set(closed.filter((entry) => carriesLabel(entry, label)).map((entry) => entry.number));
 }
 
-/** Every Promotion Proposal, open or closed, with its comments and the reason it was closed for. Throws when the forge cannot list. */
-export function listDecisionProposals(issueTracker: IssueLister): readonly DecisionProposalRef[] {
-  const proposals = issueTracker
-    .listIssues({ fields: ['number', 'body', 'state', 'labels', 'createdAt', 'comments'], state: 'all', search: PROMOTION_PROPOSAL_SEARCH, limit: PROPOSAL_LIST_LIMIT })
-    .filter(carriesProposalLabel);
-  const notPlanned = closedProposalNumbers(issueTracker, PROPOSAL_NOT_PLANNED_SEARCH);
-  const completed = closedProposalNumbers(issueTracker, PROPOSAL_COMPLETED_SEARCH);
-  return proposals.map((entry) => ({
+/** Every issue that carries `label`, open or closed, with its comments and the reason it was closed for. Throws when the forge cannot list. */
+export function listDecisionIssues(issueTracker: IssueLister, label: string): readonly DecisionProposalRef[] {
+  const issues = issueTracker
+    .listIssues({ fields: ['number', 'body', 'state', 'labels', 'createdAt', 'comments'], state: 'all', search: labelSearch(label), limit: PROPOSAL_LIST_LIMIT })
+    .filter((entry) => carriesLabel(entry, label));
+  const notPlanned = closedIssueNumbers(issueTracker, label, notPlannedSearch(label));
+  const completed = closedIssueNumbers(issueTracker, label, completedSearch(label));
+  return issues.map((entry) => ({
     ...proposalRef(entry),
     closeReason: closeReasonOf(entry.number, notPlanned, completed),
     comments: (entry.comments ?? []).map((comment) => comment.body),
   }));
 }
 
+/** Every Promotion Proposal, open or closed, with its comments and the reason it was closed for. Throws when the forge cannot list. */
+export function listDecisionProposals(issueTracker: IssueLister): readonly DecisionProposalRef[] {
+  return listDecisionIssues(issueTracker, ADW_PROMOTION_PROPOSAL_LABEL);
+}
+
+/** Throws when the forge cannot list issues. */
+export function listLabelledIssues(issueTracker: IssueLister, label: string, state: 'open' | 'all'): readonly ImplementationIssueRef[] {
+  return issueTracker
+    .listIssues({ fields: ['number', 'body', 'state', 'labels'], state, search: labelSearch(label), limit: PROPOSAL_LIST_LIMIT })
+    .filter((entry) => carriesLabel(entry, label))
+    .map(({ number, body, state: issueState }) => ({ number, body: body ?? '', state: issueState }));
+}
+
 /** Throws when the forge cannot list issues. */
 export function listImplementationIssues(issueTracker: IssueLister, state: 'open' | 'all'): readonly ImplementationIssueRef[] {
-  return issueTracker
-    .listIssues({ fields: ['number', 'body', 'state', 'labels'], state, search: PROMOTION_IMPLEMENTATION_SEARCH, limit: PROPOSAL_LIST_LIMIT })
-    .filter((entry) => carriesLabel(entry, ADW_REGRESSION_PROMOTION_LABEL))
-    .map(({ number, body, state: issueState }) => ({ number, body: body ?? '', state: issueState }));
+  return listLabelledIssues(issueTracker, ADW_REGRESSION_PROMOTION_LABEL, state);
 }
 
 /** Throws when the forge cannot list issues. */

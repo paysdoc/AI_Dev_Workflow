@@ -2,7 +2,8 @@
  * Pure. Rules on each Promotion Proposal from its state, its ticked candidates and its age, picks what one decision pass does
  * about the proposals the forge lists, and says which candidates the Per-Issue Sweep keeps. Only a close as completed approves,
  * and only the candidates ticked at that moment; a close the forge's search has not yet read waits, so a lagging index can
- * never turn a "not planned" into an approval.
+ * never turn a "not planned" into an approval. It rules on each Regression Suite audit the same way, from its state and its
+ * ticked scenarios only: an audit has no age, so silence can never remove a regression scenario.
  */
 
 import type { NominationKey } from './nominationCollector.ts';
@@ -10,6 +11,7 @@ import { implementationIssueCandidates, type ImplementationIssueRef } from './pr
 import { PROMOTION_PROPOSAL_EXPIRY_DAYS, isSameCandidate, readProposalCandidates, type ProposalCandidateReading } from './proposalBody.ts';
 import { hasDecisionRecord, readDecisionRecord } from './proposalDecisionRecord.ts';
 import { isOpenProposal, proposedCandidates, type ProposalIssueRef } from './proposalPassDecision.ts';
+import { readAuditScenarios, type AuditScenarioKey } from './regressionAudit.ts';
 
 export enum ProposalState {
   Open = 'open',
@@ -128,4 +130,64 @@ export function sweepExemptCandidates(proposals: readonly DecisionProposalRef[],
   const undecided = proposals.filter((proposal) => !hasDecisionRecord(proposal.comments));
   const promoting = implementationIssues.filter(isOpenProposal).flatMap(implementationIssueCandidates);
   return [...proposedCandidates(undecided), ...promoting].reduce(withoutDuplicates, []);
+}
+
+export enum AuditUnchangedReason {
+  NotPlanned = 'not_planned',
+  NothingUnticked = 'nothing_unticked',
+}
+
+export type AuditDecision =
+  | { readonly kind: 'wait' }
+  | { readonly kind: 'remove'; readonly kept: readonly AuditScenarioKey[]; readonly removed: readonly AuditScenarioKey[] }
+  | { readonly kind: 'unchanged'; readonly reason: AuditUnchangedReason; readonly kept: readonly AuditScenarioKey[] };
+
+export interface AuditDecisionInput {
+  readonly state: ProposalState;
+  readonly scenarios: readonly ProposalCandidateReading<AuditScenarioKey>[];
+}
+
+export interface AuditAction {
+  readonly audit: DecisionProposalRef;
+  readonly decision: Exclude<AuditDecision, { kind: 'wait' }>;
+}
+
+function auditKeyOf({ featurePath, scenarioName }: AuditScenarioKey): AuditScenarioKey {
+  return { featurePath, scenarioName };
+}
+
+/** Only a close as completed removes, and only the scenarios unticked at that moment; an audit takes no age, so it never expires. */
+export function decideAudit({ state, scenarios }: AuditDecisionInput): AuditDecision {
+  if (state === ProposalState.ClosedAsNotPlanned) return { kind: 'unchanged', reason: AuditUnchangedReason.NotPlanned, kept: scenarios.map(auditKeyOf) };
+  if (state !== ProposalState.ClosedAsCompleted) return { kind: 'wait' };
+
+  const kept = scenarios.filter((scenario) => scenario.ticked).map(auditKeyOf);
+  const removed = scenarios.filter((scenario) => !scenario.ticked).map(auditKeyOf);
+  if (removed.length === 0) return { kind: 'unchanged', reason: AuditUnchangedReason.NothingUnticked, kept };
+  return { kind: 'remove', kept, removed };
+}
+
+/** A recorded audit is never decided again, whatever happens to it later: ADW never closes an audit, so it has nothing to redo. */
+function auditActionOf(audit: DecisionProposalRef): AuditAction | null {
+  if (hasDecisionRecord(audit.comments)) return null;
+  const decision = decideAudit({ state: proposalStateOf(audit.state, audit.closeReason), scenarios: readAuditScenarios(audit.body, audit.comments) });
+  return decision.kind === 'wait' ? null : { audit, decision };
+}
+
+function isAuditAction(action: AuditAction | null): action is AuditAction {
+  return action !== null;
+}
+
+/** What one pass does about the listed Regression Suite audits, in ascending audit number. */
+export function auditActions(audits: readonly DecisionProposalRef[]): readonly AuditAction[] {
+  return [...audits]
+    .sort((a, b) => a.number - b.number)
+    .map(auditActionOf)
+    .filter(isAuditAction);
+}
+
+/** The lowest-numbered open audit, or null when none is open. */
+export function openAuditOf(audits: readonly ProposalIssueRef[]): number | null {
+  const open = audits.filter(isOpenProposal).map((audit) => audit.number);
+  return open.length === 0 ? null : Math.min(...open);
 }

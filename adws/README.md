@@ -761,6 +761,7 @@ All orchestrators use shared CLI utilities from `core/orchestratorCli.ts` and co
 - `adwPlanBuildTestReview.tsx` - Plan + build + test + review orchestration
 - `adwSdlc.tsx` - Full SDLC orchestration (plan + build + test + review + document)
 - `adwClearComments.tsx` - Clear ADW comments from GitHub issues
+- `adwRegressionAudit.tsx` - File a one-off Regression Suite audit issue for a repository
 
 **R2** (`r2/`):
 - `r2Client.ts` - Cloudflare R2 client factory

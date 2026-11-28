@@ -44,6 +44,7 @@ export const SLASH_COMMAND_MODEL_MAP: Record<SlashCommand, ModelTier> = {
   '/diff_evaluator': 'haiku',
   '/refactor': 'sonnet',
   '/promote_regression_vocabulary': 'sonnet',
+  '/audit_regression_suite': 'sonnet',
   '/correct_output': 'haiku',
 };
 
@@ -82,6 +83,7 @@ export const SLASH_COMMAND_MODEL_MAP_FAST: Record<SlashCommand, ModelTier> = {
   '/diff_evaluator': 'haiku',
   '/refactor': 'sonnet',
   '/promote_regression_vocabulary': 'haiku',
+  '/audit_regression_suite': 'sonnet',
   '/correct_output': 'haiku',
 };
 
@@ -128,6 +130,7 @@ export const SLASH_COMMAND_EFFORT_MAP: Record<SlashCommand, ReasoningEffort | un
   '/diff_evaluator': undefined,
   '/refactor': 'high',
   '/promote_regression_vocabulary': 'medium',
+  '/audit_regression_suite': 'high',
   '/correct_output': undefined,
 };
 
@@ -164,6 +167,7 @@ export const SLASH_COMMAND_EFFORT_MAP_FAST: Record<SlashCommand, ReasoningEffort
   '/diff_evaluator': undefined,
   '/refactor': 'high',
   '/promote_regression_vocabulary': undefined,
+  '/audit_regression_suite': 'medium',
   '/correct_output': undefined,
 };
 

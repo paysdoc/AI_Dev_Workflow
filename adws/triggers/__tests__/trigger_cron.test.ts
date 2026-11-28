@@ -124,7 +124,7 @@ vi.mock('../../core', async (importOriginal) => {
   };
 });
 
-import { runHungDetectorSweep, runPerIssueScenarioSweepTick, runDocsIndexSweepTick, runPromotionProposalTick, runPromotionDecisionTick, runGuardedTick, runPauseQueueScanTick, runJanitorTick, evaluateCandidateForTick, checkAndTrigger } from '../trigger_cron';
+import { runHungDetectorSweep, runPerIssueScenarioSweepTick, runDocsIndexSweepTick, runPromotionProposalTick, runPromotionDecisionTick, runRegressionAuditDecisionTick, runGuardedTick, runPauseQueueScanTick, runJanitorTick, evaluateCandidateForTick, checkAndTrigger } from '../trigger_cron';
 import { runJanitorPass } from '../devServerJanitor';
 import { runDeviceJanitorPass } from '../deviceJanitor';
 import { evaluateCandidate, type CandidateDecision } from '../takeoverHandler';
@@ -333,6 +333,35 @@ describe('runPromotionDecisionTick', () => {
     await expect(runPromotionDecisionTick(PROMOTION_DECISION_INTERVAL_CYCLES, pass)).resolves.toBeUndefined();
     expect(pass).toHaveBeenCalledTimes(1);
     expect(log).toHaveBeenCalledWith(expect.stringContaining('promotionDecisionPass: pass failed (non-fatal)'), 'error');
+  });
+});
+
+describe('runRegressionAuditDecisionTick', () => {
+  beforeEach(() => {
+    vi.mocked(log).mockClear();
+  });
+
+  it('runs the pass on a PROMOTION_DECISION_INTERVAL_CYCLES multiple', async () => {
+    const pass = vi.fn(() => Promise.resolve());
+    await runRegressionAuditDecisionTick(PROMOTION_DECISION_INTERVAL_CYCLES * 2, pass);
+    expect(pass).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips it off-cadence', async () => {
+    const pass = vi.fn(() => Promise.resolve());
+    await runRegressionAuditDecisionTick(PROMOTION_DECISION_INTERVAL_CYCLES + 1, pass);
+    expect(pass).not.toHaveBeenCalled();
+  });
+
+  it('logs the no-launch-GitContext skip', async () => {
+    await runRegressionAuditDecisionTick(PROMOTION_DECISION_INTERVAL_CYCLES, null);
+    expect(log).toHaveBeenCalledWith('regressionAuditDecisionPass: no launch GitContext available — skipping pass', 'warn');
+  });
+
+  it('logs and swallows a throw', async () => {
+    const pass = vi.fn(() => Promise.reject(new Error('injected transient failure')));
+    await expect(runRegressionAuditDecisionTick(PROMOTION_DECISION_INTERVAL_CYCLES, pass)).resolves.toBeUndefined();
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('regressionAuditDecisionPass: pass failed (non-fatal): Error: injected transient failure'), 'error');
   });
 });
 
