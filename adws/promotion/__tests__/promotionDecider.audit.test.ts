@@ -10,7 +10,7 @@ import {
   type ProposalCloseReason,
 } from '../promotionDecider.ts';
 import { buildDecisionComment } from '../proposalDecisionRecord.ts';
-import { AUDIT_SCENARIO_KEYING, AuditRecommendation, buildRegressionAudit, type AuditScenarioKey } from '../regressionAudit.ts';
+import { AUDIT_SCENARIO_KEYING, AuditRecommendation, MAX_AUDIT_REASON_LENGTH, buildRegressionAudit, readAuditScenarios, type AuditScenarioKey } from '../regressionAudit.ts';
 
 const NOW = new Date('2026-11-28T12:00:00Z');
 const DAY_MS = 86_400_000;
@@ -50,6 +50,27 @@ interface AuditFixture {
 
 function audit({ number = 1500, state = 'CLOSED', closeReason = 'completed', kept = [PLACED], ageDays = 3, comments = [], body }: AuditFixture = {}): DecisionProposalRef {
   return { number, state, closeReason, body: body ?? auditBody(kept), createdAt: daysAgo(ageDays), comments };
+}
+
+const EXTRA: AuditScenarioKey = { featurePath: 'features/regression/extra.feature', scenarioName: 'Extra' };
+const PAGED_SUITE: readonly AuditScenarioKey[] = Array.from({ length: 100 }, (_, index) => ({ featurePath: `features/regression/paged-${index}.feature`, scenarioName: `Paged scenario ${index}` }));
+/** As ADW files a suite one description cannot hold: the description, then its page comments; every scenario recommended to keep. */
+const PAGED = buildRegressionAudit(
+  PAGED_SUITE.map((key) => ({ ...key, boundary: null, coveringUnitTest: null, reason: 'r'.repeat(MAX_AUDIT_REASON_LENGTH), recommendation: AuditRecommendation.Keep })),
+  NOW,
+).pages;
+/** The first scenario of ADW's page 2, which the owner unticks: pages are packed in inventory order. */
+const UNTICKED_ON_PAGE_2 = PAGED_SUITE[readAuditScenarios(PAGED[0], []).length];
+const PAGED_DECISION = { kind: 'remove', kept: PAGED_SUITE.filter((key) => !AUDIT_SCENARIO_KEYING.isSame(key, UNTICKED_ON_PAGE_2)), removed: [UNTICKED_ON_PAGE_2] };
+
+/** The paged audit closed as completed with UNTICKED_ON_PAGE_2 unticked on ADW's page 2, and `later` posted after ADW's pages. */
+function pagedAudit(later: readonly string[] = []): DecisionProposalRef {
+  return audit({ body: PAGED[0], comments: [PAGED[1].replace('- [x]', '- [ ]'), ...PAGED.slice(2), ...later] });
+}
+
+/** Someone's comment with a page marker: a box that would add a removal, and a ticked one that would keep `kept`. */
+function forgedPage(page: number, kept: AuditScenarioKey): string {
+  return [`<!-- adw-audit-page:${page} -->`, `- [ ] ${AUDIT_SCENARIO_KEYING.markerOf(EXTRA)}`, `- [x] ${AUDIT_SCENARIO_KEYING.markerOf(kept)}`].join('\n');
 }
 
 describe('decideAudit', () => {
@@ -120,9 +141,20 @@ describe('auditActions', () => {
   });
 
   it('reads the ticks of page comments', () => {
-    const page = `<!-- adw-audit-page:2 -->\n- [ ] ${AUDIT_SCENARIO_KEYING.markerOf({ featurePath: 'features/regression/extra.feature', scenarioName: 'Extra' })}`;
-    const [action] = auditActions([audit({ kept: SUITE, comments: [page] })]);
-    expect(action.decision).toEqual({ kind: 'remove', kept: SUITE, removed: [{ featurePath: 'features/regression/extra.feature', scenarioName: 'Extra' }] });
+    expect(PAGED.length).toBeGreaterThan(1);
+    expect(auditActions([pagedAudit()])[0].decision).toEqual(PAGED_DECISION);
+  });
+
+  it('a page-marker comment someone else posts on a one-page audit adds no removal and no keep', () => {
+    expect(auditActions([audit({ kept: [PLACED], comments: [forgedPage(2, CANCELLED)] })])[0].decision).toEqual({ kind: 'remove', kept: [PLACED], removed: [CANCELLED, COMPUTED] });
+  });
+
+  it('a later duplicate of a page adds no removal and no keep', () => {
+    expect(auditActions([pagedAudit([forgedPage(2, UNTICKED_ON_PAGE_2)])])[0].decision).toEqual(PAGED_DECISION);
+  });
+
+  it('a page number above the page count the description states, or page 1, adds no removal and no keep', () => {
+    for (const page of [PAGED.length + 1, 1]) expect(auditActions([pagedAudit([forgedPage(page, UNTICKED_ON_PAGE_2)])])[0].decision).toEqual(PAGED_DECISION);
   });
 
   it('ignores an audit closed as completed whose only unticked line is in a comment without a page marker', () => {

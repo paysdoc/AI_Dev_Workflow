@@ -2,6 +2,8 @@
  * Pure. The Regression Suite audit in the proposal format. Its scenarios are keyed by feature file and scenario name, because
  * most regression scenarios belong to no issue. The audit issue holds one checkbox per scenario, a tick meaning "keep", and a
  * suite too large for one issue description continues on numbered page comments whose boxes count like the description's.
+ * The description states the page count, and only the earliest comment holding each page's marker is read as that page, so no
+ * one else's comment can add or keep a scenario.
  */
 
 import { ADW_NONE_LABEL, ADW_REGRESSION_AUDIT_LABEL } from '../core/adwLabels.ts';
@@ -22,6 +24,7 @@ import { parse as parseScenarios } from './scenarioParser.ts';
 
 export const REGRESSION_AUDIT_SCENARIO_MARKER = 'adw-audit-scenario';
 export const REGRESSION_AUDIT_PAGE_MARKER = 'adw-audit-page';
+export const REGRESSION_AUDIT_PAGE_COUNT_MARKER = 'adw-audit-page-count';
 /** Below the 65,536 characters the forge allows in an issue description or a comment. */
 export const MAX_AUDIT_PAGE_LENGTH = 60_000;
 export const MAX_AUDIT_REASON_LENGTH = 800;
@@ -80,6 +83,7 @@ const NONE_FOUND = 'None found.';
 const ENCODED = "[A-Za-z0-9\\-_.!~*'()%]*";
 const AUDIT_MARKER = new RegExp(`<!--\\s*${REGRESSION_AUDIT_SCENARIO_MARKER}:(${ENCODED}):(${ENCODED})\\s*-->`, 'g');
 const PAGE_MARKER = new RegExp(`<!--\\s*${REGRESSION_AUDIT_PAGE_MARKER}:(\\d+)\\s*-->`, 'g');
+const PAGE_COUNT_MARKER = new RegExp(`<!--\\s*${REGRESSION_AUDIT_PAGE_COUNT_MARKER}:(\\d+)\\s*-->`);
 const FEATURE_EXTENSION = '.feature';
 
 function decoded(encoded: string): string | null {
@@ -178,6 +182,7 @@ function pagesSentence(scenarios: string, pageCount: number): string {
 function firstPageIntro(counts: AuditCounts, pageCount: number): readonly string[] {
   const scenarios = counted(counts.scenarios, 'scenario', 'scenarios');
   return [
+    `<!-- ${REGRESSION_AUDIT_PAGE_COUNT_MARKER}:${pageCount} -->`,
     `ADW audited the ${scenarios} of the Regression Suite. For each, the audit agent traced its step definitions into the support code to tell whether it drives a Real Boundary or runs in-process, searched the unit tests for one that asserts the same behaviour, and recommends keeping or removing it. ${counted(counts.boundary, 'drives', 'drive')} a Real Boundary and ${counted(counts.inProcess, 'runs', 'run')} in-process; ADW recommends keeping ${counts.keep} and removing ${counts.remove}.`,
     '**To decide:** tick each scenario you want to keep and untick each one you want removed, then close this issue as completed. ADW then files one chore issue that removes the unticked scenarios, the step definitions they leave unused and the Vocabulary Registry phrases no remaining scenario uses. Closing it as not planned, or leaving it open for any length of time, changes nothing: an audit never expires.',
     pagesSentence(scenarios, pageCount),
@@ -240,13 +245,31 @@ function pagesHeldBy(comment: string): readonly number[] {
   return [...comment.matchAll(PAGE_MARKER)].map((marker) => Number(marker[1]));
 }
 
-function isPageComment(comment: string): boolean {
-  return pagesHeldBy(comment).length > 0;
+/** ADW writes the count as the description's first paragraph, above every entry, so the first count marker is its own; a description holding none has one page. */
+function pageCountOf(body: string): number {
+  const marker = PAGE_COUNT_MARKER.exec(body);
+  return marker === null ? 1 : Number(marker[1]);
 }
 
-/** The scenarios of the description and of the page comments, each once, ticked when any of its lines is; other comments are not read. */
+function isEarliestHolder(comments: readonly string[], page: number, index: number): boolean {
+  return comments.findIndex((comment) => pagesHeldBy(comment).includes(page)) === index;
+}
+
+/**
+ * ADW posts its pages right after filing the audit and the forge lists comments oldest first, so the earliest comment holding a
+ * page's marker is ADW's page. A later comment holding it, or one holding only a page outside 2 to the description's count, is
+ * someone else's and is not read.
+ */
+function adwPageComments(body: string, comments: readonly string[]): readonly string[] {
+  const pageCount = pageCountOf(body);
+  const isAdwPage = (comment: string, index: number): boolean =>
+    pagesHeldBy(comment).some((page) => page >= 2 && page <= pageCount && isEarliestHolder(comments, page, index));
+  return comments.filter(isAdwPage);
+}
+
+/** The scenarios of the description and of ADW's own page comments, each once, ticked when any of its lines is; no other comment is read. */
 export function readAuditScenarios(body: string, comments: readonly string[]): readonly ProposalCandidateReading<AuditScenarioKey>[] {
-  return readKeyedCandidates([body, ...comments.filter(isPageComment)].join('\n'), AUDIT_SCENARIO_KEYING);
+  return readKeyedCandidates([body, ...adwPageComments(body, comments)].join('\n'), AUDIT_SCENARIO_KEYING);
 }
 
 /** The pages 2..`pageCount` whose page marker no comment holds. */

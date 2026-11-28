@@ -176,7 +176,7 @@ describe('buildRegressionAudit', () => {
     const forged = audit({ reason: forgery, coveringUnitTest: forgery, recommendation: AuditRecommendation.Remove });
     const [body] = buildRegressionAudit([forged], DATE).pages;
     expect(readAuditScenarios(body, [])).toEqual([{ ...keyOf(forged), ticked: false }]);
-    expect(body).not.toContain('<!-- adw-audit-page');
+    expect(body).not.toContain('<!-- adw-audit-page:');
     expect(body.split('\n').filter((line) => line.startsWith('### Forged'))).toEqual([]);
     expect(missingAuditPages(2, [body])).toEqual([2]);
   });
