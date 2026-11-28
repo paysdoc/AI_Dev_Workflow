@@ -44,7 +44,7 @@
 | Term | Definition | Aliases to avoid |
 |------|-----------|-----------------|
 | **Scenario** | A BDD test written in Gherkin syntax (`.feature` file), tagged with `@adw-{issueNumber}` to link it to an Issue | Test case, spec, acceptance test |
-| **Step Definition** | The executable implementation of a Gherkin step (Given/When/Then) | Step implementation, glue code |
+| **Step Definition** | The executable implementation of a Gherkin step (Given/When/Then). The Build Agent writes them in TDD Mode; there is no separate step-definition Agent, and a step left undefined fails the scenario test phase | Step implementation, glue code |
 | **Real Boundary** | A surface through which the target's behaviour is observed from outside its own process: its real runtime, a real browser, the built artifact or a real command-line invocation. Each target keeps a list of its Real Boundaries, which changes as the target does, and every Scenario names the one it drives. A Scenario may only prove behaviour observable through a Real Boundary; behaviour provable inside the test process belongs to unit tests alone | Integration point, seam |
 | **Per-Issue Scenario** | A Scenario written as acceptance evidence for one Issue. Its job ends when the Issue merges; unless it is Promoted it is deleted by the Per-Issue Sweep. An Issue with no behaviour at a Real Boundary has none | Issue scenario, feature scenario |
 | **Regression Suite** | The small, curated set of Scenarios that run on every workflow. Each guards a behaviour whose breakage would be expensive and that no other Regression Suite Scenario already guards | Regression tests, regression pack |
@@ -53,7 +53,7 @@
 | **Promotion Proposal** | An Issue, not worked by ADW, that gathers a repository's open Nominations and argues for each why it qualifies and how it fits the existing Regression Suite. A human decides it; an unanswered one counts as declined | Promotion issue, promotion request |
 | **Per-Issue Sweep** | The periodic removal of Per-Issue Scenarios whose Issue has merged, together with the Step Definitions no remaining Scenario uses | Cleanup, scenario sweep |
 | **Scenario Proof** | The proof document the scenario test phase writes from the `@regression` and `@adw-{issueNumber}` runs, which the Review Agent reads | Scenario run, BDD proof |
-| **Plan Validation** | A multi-round process comparing Plan behaviors against Scenario coverage, using Validation and Resolution Agents to reconcile mismatches | Plan check, plan verification |
+| **Plan Validation** | A multi-round process comparing Plan behaviors against Scenario coverage, using Validation and Resolution Agents to reconcile mismatches. No Orchestrator runs it any longer: every Orchestrator with a Scenario Phase runs Alignment instead (ADR-0024). The term stays defined so that older documents remain readable | Plan check, plan verification |
 | **Alignment** | A single-pass reconciliation of Plan and Scenarios that flags unresolvable conflicts as warnings rather than halting | Sync, reconciliation, validation (when single-pass is meant) |
 | **Review** | A Phase where the Review Agent judges the change against the issue and its evidence, running nothing | Code review, inspection |
 | **Blocker** | A Review finding severe enough to prevent merging; triggers the Patch Agent for auto-resolution | Critical issue, showstopper |
@@ -146,7 +146,7 @@
 - An **ADW Command** overrides **Issue Type** routing to select a specific **Orchestrator**
 - A **Build** operates in **TDD Mode** when **Scenarios** tagged with the Issue's number exist
 - A **Review** produces **Blockers** (auto-fixed by **Patch**) and **Tech Debt** (logged only)
-- **Plan Validation** is multi-round; **Alignment** is single-pass -- both reconcile **Plans** with **Scenarios**
+- Every **Orchestrator** with a Scenario Phase reconciles **Plans** with **Scenarios** through **Alignment**, which is single-pass; the multi-round **Plan Validation** is not run
 - **Context Overextension** manifests as **Compaction** (quality degradation) or **Token Limit** (hard stop); both are remedied by **Context Reset**
 - A **Context Reset** does NOT increment the **Retry** counter -- they are independent tracking dimensions
 - A **Phase Cost Record** belongs to exactly one **Phase** and one model within a **Workflow**
@@ -174,7 +174,7 @@
 >
 > **Dev:** "What's the difference between Plan Validation and Alignment?"
 >
-> **Domain expert:** "Plan Validation is multi-round. The Validation Agent compares the Plan against tagged Scenarios, and if there are mismatches, the Resolution Agent tries to fix them -- up to a retry limit. Alignment is a single-pass alternative: one Agent reads both, reconciles what it can, and flags the rest as warnings without halting."
+> **Domain expert:** "Plan Validation was the older, multi-round approach. The Validation Agent compared the Plan against tagged Scenarios, and if there were mismatches, the Resolution Agent tried to fix them -- up to a retry limit. No Orchestrator runs it today. Alignment is what the pipeline uses: one Agent reads both in a single pass, reconciles what it can, and flags the rest as warnings without halting."
 >
 > **Dev:** "If the Build Agent hits the token limit mid-build, does that count as a Retry?"
 >
@@ -198,6 +198,6 @@ These ambiguities were identified and resolved. The resolutions are reflected in
 
 - **"Retry" vs "Continuation"** (resolved): Distinct mechanisms. **Retry** = logical failure re-attempt. **Context Reset** = recovery from Context Overextension. `continuationCount` to be renamed to `contextResetCount`.
 
-- **"Validation" vs "Alignment"** (resolved): Distinct approaches. **Plan Validation** = multi-round with hard failure. **Alignment** = single-pass with warnings. Fix vocabulary in generated `app_docs/` to use terms precisely.
+- **"Validation" vs "Alignment"** (resolved): Distinct approaches. **Plan Validation** = multi-round with hard failure. **Alignment** = single-pass with warnings. **Plan Validation** is not run by any **Orchestrator**; **Alignment** is the one in use. Fix vocabulary in generated `app_docs/` to use terms precisely.
 
 - **"Compaction" vs "Token Limit"** (resolved): Both are symptoms of **Context Overextension**. **Compaction** = proactive context compression (quality degradation). **Token Limit** = hard context exhaustion (forced stop). Same remedy: **Context Reset**. New umbrella term "Context Overextension" introduced.
