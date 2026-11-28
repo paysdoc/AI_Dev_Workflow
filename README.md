@@ -1005,7 +1005,6 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   ├── decidePostReviewOutcome.ts  # Pure post-review gate: computes PostReviewOutcome (writeAwaitingMerge, workflowStage) from reviewPassed flag
 │   ├── prReviewCompletion.ts  # PR review completion/error handling
 │   ├── prReviewPhase.ts  # PR review phase implementation — initializePRReviewWorkflow accepts an optional LaunchBoundary and reuses its providers for createRepoContext when the identities agree, mirroring workflowInit.ts (#796)
-│   ├── startupFailureLog.ts  # recordStartupFailure — writes a detached orchestrator's startup failure to its own execution log (never throws)
 │   ├── proofPublishPhase.ts  # Publishes scenario proof comment to the PR after scenarioTestPhase
 │   ├── reviewPromptContext.ts  # Builds the ReviewPromptContext for a workflow; reviewIssueKind maps issue type + labels (regression-promotion) to a ReviewIssueKind
 │   ├── reviewPatchHelpers.ts  # Dispatches review blockers to patchAgent or refactorAgent based on blocker type
@@ -1087,6 +1086,8 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   │   ├── perIssueSweepPersistBase.test.ts
 │   │   ├── perIssueSweepStepUsage.test.ts
 │   │   ├── perIssueSweepStepUsage.unusedSteps.test.ts
+│   │   ├── promotionDecisionPass.helpers.ts  # Shared fakes for the promotion decision pass tests
+│   │   ├── promotionDecisionPass.test.ts
 │   │   ├── promotionProposalDefaults.test.ts
 │   │   ├── promotionProposalIssues.test.ts
 │   │   ├── promotionProposalPass.test.ts
@@ -1127,6 +1128,8 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   ├── perIssueScenarioSweep.ts  # Cron probe: deletes per-issue feature-{N}.feature (+ feature-{N}.* / feature-{N}-* step defs, + step defs whose feature is gone) 14 days after the issue's PR merges, from the directories `.adw/scenarios.md` names, keeping step-def files a remaining scenario still uses and the stale scenarios an open Promotion Proposal lists; every batch through sweepRemovalGate; acts on the injected launch boundary's repo (git ops on its GitContext, merged-PR lookups via its CodeHost), no identity resolution of its own (#797)
 │   ├── perIssueSweepPersist.ts  # Persists a sweep removal batch via a dedicated worktree/branch/immediately-merged PR, resolved from the passed launch boundary — worktree ops on its GitContext, PR ops on its CodeHost (#797)
 │   ├── perIssueSweepStepUsage.ts  # The sweep's dry run that writes the scenario runner's usage report, the step files it keeps out of a removal batch, and the reconcile that files at most one unused-step `adw:chore` issue per repository; never throws
+│   ├── promotionDecisionDefaults.ts  # The decision pass's defaults on the launch boundary: proposal and implementation-issue listings, the `chore/nomination-decline` checkout and immediately merged decline PR, implementation-issue filing, the decision record and the close of an expired proposal
+│   ├── promotionDecisionPass.ts  # Daily Promotion Proposal decision pass: acts once on each decided or 30-day-old proposal — files the `adw:chore` implementation issue for the approved candidates, declines the others, leaves a decision record
 │   ├── promotionProposalDefaults.ts  # The weekly pass's defaults on the launch boundary: proposal listing, read-only default-branch checkout, merge lookup, analysis agent run in the checkout, filing labelled `adw:none` first
 │   ├── promotionProposalIssues.ts  # The repository's Promotion Proposals as the forge lists them (label search), the open proposals' candidates, and the sweep's exemptions
 │   ├── promotionProposalPass.ts  # Weekly Promotion Proposal pass: files one proposal of the eligible Nominations when none is open or recent; never throws
@@ -1164,18 +1167,26 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   ├── types.ts        # R2 type definitions
 │   ├── uploadService.ts  # File upload logic
 │   └── index.ts
-├── promotion/          # Vocabulary registry and scenario parsers, nomination collector, Promotion Proposal format and pass decisions
+├── promotion/          # Vocabulary registry and scenario parsers, nomination collector, Promotion Proposal format, pass decisions and proposal decisions
 │   ├── __tests__/      # Vitest unit tests
 │   │   ├── nominationCollector.test.ts
+│   │   ├── nominationDecline.test.ts
 │   │   ├── perIssueScenarioFiles.test.ts
+│   │   ├── promotionDecider.test.ts
+│   │   ├── promotionImplementationIssue.test.ts
 │   │   ├── proposalBody.test.ts
+│   │   ├── proposalDecisionRecord.test.ts
 │   │   ├── proposalPassDecision.test.ts
 │   │   ├── scenarioParser.test.ts
 │   │   └── vocabularyParser.test.ts
 │   ├── index.ts        # Barrel re-exporting the parsers, the nomination collector, the per-issue file reader, the proposal format and the pass decisions
 │   ├── nominationCollector.ts  # Pure collector of `@nominated` / `@nomination-declined` Per-Issue Scenarios of merged issues, with their NominationState (collectNominations)
+│   ├── nominationDecline.ts  # Pure decline edit: turns `@nominated` into `@nomination-declined` on the named scenarios, every other byte unchanged (declineNominations)
 │   ├── perIssueScenarioFiles.ts  # Reads the Per-Issue Scenario files of a default-branch checkout (readPerIssueScenarioFiles)
+│   ├── promotionDecider.ts  # Pure ruling on each Promotion Proposal (approve ticked on close-as-completed, decline on not-planned/empty/30-day expiry) and the candidates the Per-Issue Sweep keeps
+│   ├── promotionImplementationIssue.ts  # Pure body of the `adw:chore` implementation issue filed for approved candidates, and its marker lookup
 │   ├── proposalBody.ts  # Pure proposal format: builds a body with one checkbox per candidate, keyed by issue and scenario name, and reads the ticks back from a hand-edited body; tick = promote (Promotion Proposal) or keep (audit)
+│   ├── proposalDecisionRecord.ts  # Pure decision comment with a hidden marker so each proposal is acted on once, also across cron restarts
 │   ├── proposalPassDecision.ts  # Pure decisions of the weekly pass: whether a proposal may be filed, which Nominations it offers (capped), which candidates the open proposals exempt from the sweep
 │   ├── scenarioParser.ts      # Parses Gherkin .feature files into Scenario objects, including scenarios nested in Rule blocks
 │   ├── vocabularyParser.ts    # Parses features/regression/vocabulary.md into VocabularyRegistry
