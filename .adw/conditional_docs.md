@@ -475,9 +475,17 @@
     - adws/agents/proposalAnalysisAgent.ts
     - adws/triggers/promotionProposal*.ts
     - adws/triggers/promotionDecision*.ts
+    - adws/triggers/regressionAudit*.ts
+    - adws/agents/regressionAuditAgent.ts
+    - adws/adwRegressionAudit.tsx
+    - .claude/commands/audit_regression_suite.md
   - Conditions:
     - When working on the weekly Promotion Proposal: the cron pass (`runPromotionProposalPass`, `runPromotionProposalTick`, `PROMOTION_PROPOSAL_INTERVAL_CYCLES` / `PROMOTION_PROPOSAL_INTERVAL_DAYS`), its checkout, candidate selection, or filing with `adw:none` and the `promotion-proposal` label
-    - When building or reading a proposal body (`buildProposalBody`, `readProposalCandidates`, `tickedCandidates`, `buildPromotionProposal`, the `adw-candidate` marker / `candidateMarker`), including the Regression Suite audit
+    - When building or reading a proposal body (`buildProposalBody`, `readProposalCandidates`, `tickedCandidates`, `buildPromotionProposal`, the `adw-candidate` marker / `candidateMarker`) or its generic keyed layer (`CandidateKeying`, `buildKeyedProposalBody`, `readKeyedCandidates`, `NOMINATION_KEYING`, `AUDIT_SCENARIO_KEYING`)
+    - When working on the Regression Suite audit command (`adws/adwRegressionAudit.tsx`, `runRegressionAudit`, `MAX_AUDIT_BATCH_SCENARIOS`, the `chore/regression-audit` checkout), the audit issue (`regressionAuditScenarios`, `buildRegressionAudit`, `readAuditScenarios`, `missingAuditPages`, the `adw-audit-scenario` / `adw-audit-page` markers, page comments), or `readRegressionScenarioFiles`
+    - When working on the audit agent (`runRegressionAuditAgent`, `extractRegressionAudits`, `/audit_regression_suite`) or a scenario's execution level, covering unit test or keep/remove recommendation
+    - When acting on the owner's decision on a Regression Suite audit: `decideAudit`, `auditActions`, `openAuditOf`, `AuditUnchangedReason`, `buildAuditDecisionComment`, the daily `runRegressionAuditDecisionPass` / `runRegressionAuditDecisionTick`, or the removal chore (`buildAuditRemovalIssue`, `auditRemovalIssueFor`, `Removes: Regression Suite audit #N`, `REGRESSION_AUDIT_REMOVAL_LABELS`), or why an audit never expires
+    - When working on the label-parameterised forge listings (`listDecisionIssues`, `listLabelledIssues`, `listRegressionAudits`, `listAuditRemovalIssues`, `fileLabelledIssue`) or the `regression-audit` / `regression-audit-removal` labels
     - When acting on the owner's decision on a Promotion Proposal: the promotion decider (`decidePromotion`, `ProposalState`, `DeclineReason`, `proposalActions`), approval by closing as completed with ticks, decline by closing as not planned or with nothing ticked, or the 30-day expiry and ADW's close of an expired proposal
     - When working on the daily decision pass (`runPromotionDecisionPass`, `runPromotionDecisionTick`, `PROMOTION_DECISION_INTERVAL_CYCLES`), the `adw-proposal-decision` record comment, or a proposal being acted on twice or never across cron restarts
     - When working on the promotion implementation issue (`buildPromotionImplementationIssue`, `implementationIssueFor`, the `Promotes: Promotion Proposal #N` marker line, `PROMOTION_IMPLEMENTATION_LABELS` `adw:chore` + `regression-promotion`), or its unattended chore run and merge without `hitl`

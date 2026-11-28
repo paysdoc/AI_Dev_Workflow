@@ -33,6 +33,15 @@ export function hasRegressionPromotionLabel(labels: readonly string[]): boolean 
  */
 export const ADW_PROMOTION_PROPOSAL_LABEL = 'promotion-proposal';
 
+/** Identifies a Regression Suite audit, which also carries `adw:none`. Kept out of both catalogues, like `promotion-proposal`. */
+export const ADW_REGRESSION_AUDIT_LABEL = 'regression-audit';
+
+/** Marks the removal chore filed for a decided Regression Suite audit. Kept out of both catalogues, like `regression-promotion`. */
+export const ADW_REGRESSION_AUDIT_REMOVAL_LABEL = 'regression-audit-removal';
+
+/** `regression-audit-removal` comes last: ADW treats a removal issue as filed only once that label is on it. */
+export const REGRESSION_AUDIT_REMOVAL_LABELS = ['adw:chore', ADW_REGRESSION_AUDIT_REMOVAL_LABEL] as const;
+
 export const ADW_CLASSIFICATION_LABELS = {
   'adw:chore':     '/chore',
   'adw:bug':       '/bug',
@@ -68,6 +77,18 @@ export const PROMOTION_PROPOSAL_LABEL_DEFINITION: AdwLabelDefinition = {
   name: ADW_PROMOTION_PROPOSAL_LABEL,
   color: 'd4c5f9',
   description: 'Promotion Proposal: the owner decides it; ADW never works it',
+};
+
+export const REGRESSION_AUDIT_LABEL_DEFINITION: AdwLabelDefinition = {
+  name: ADW_REGRESSION_AUDIT_LABEL,
+  color: 'f9d0c4',
+  description: 'Regression Suite audit: the owner decides it; ADW never works it',
+};
+
+export const REGRESSION_AUDIT_REMOVAL_LABEL_DEFINITION: AdwLabelDefinition = {
+  name: ADW_REGRESSION_AUDIT_REMOVAL_LABEL,
+  color: 'bfd4f2',
+  description: 'Removes the scenarios the owner unticked in a Regression Suite audit',
 };
 
 export interface AdwLabelReading {
@@ -132,7 +153,13 @@ export function shouldSkipScenarioAuthoring(labels: readonly string[]): boolean 
 
 /** Catalogue lookup with the `ededed`/"ADW label" fallback for a name outside the catalogue. */
 export function resolveAdwLabelDefinition(label: string): AdwLabelDefinition {
-  return [...ADW_LABEL_DEFINITIONS, REGRESSION_PROMOTION_LABEL_DEFINITION, PROMOTION_PROPOSAL_LABEL_DEFINITION].find(d => d.name === label)
+  return [
+    ...ADW_LABEL_DEFINITIONS,
+    REGRESSION_PROMOTION_LABEL_DEFINITION,
+    PROMOTION_PROPOSAL_LABEL_DEFINITION,
+    REGRESSION_AUDIT_LABEL_DEFINITION,
+    REGRESSION_AUDIT_REMOVAL_LABEL_DEFINITION,
+  ].find(d => d.name === label)
     ?? { name: label, color: 'ededed', description: 'ADW label' };
 }
 

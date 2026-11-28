@@ -47,6 +47,7 @@ export type SlashCommand =
   | '/install'
   | '/diff_evaluator'
   | '/promote_regression_vocabulary'
+  | '/audit_regression_suite'
   | '/correct_output';
 
 export interface PullRequestWebhookPayload {

@@ -1,8 +1,8 @@
 /**
- * Pure. Builds issue bodies in the proposal format and reads their candidate checkboxes back. A candidate is keyed by issue
- * number and scenario name through a marker on its own checkbox line, so edits anywhere else, including to that line's
- * visible text, do not change what is read. The Promotion Proposal uses the format with a tick meaning "promote", the
- * Regression Suite audit with a tick meaning "keep".
+ * Pure. Builds issue bodies in the proposal format and reads their candidate checkboxes back. A candidate is keyed through a
+ * marker on its own checkbox line, so edits anywhere else, including to that line's visible text, do not change what is read.
+ * A candidate keying says what the marker carries: the Promotion Proposal keys by issue number and scenario name, with a tick
+ * meaning "promote"; the Regression Suite audit keys by feature file and scenario name, with a tick meaning "keep".
  */
 
 import { ADW_NONE_LABEL, ADW_PROMOTION_PROPOSAL_LABEL } from '../core/adwLabels.ts';
@@ -30,21 +30,32 @@ export interface ProposalSection {
   readonly text: string;
 }
 
-export interface ProposalEntry extends NominationKey {
+export type ProposalEntry<K = NominationKey> = K & {
   readonly ticked: boolean;
   readonly featurePath: string;
   readonly sections: readonly ProposalSection[];
-}
+};
 
-export interface ProposalDocument {
+export interface ProposalDocument<K = NominationKey> {
   readonly heading: string;
   readonly intro: readonly string[];
   readonly checklistHeading: string;
-  readonly entries: readonly ProposalEntry[];
+  readonly entries: readonly ProposalEntry<K>[];
 }
 
-export interface ProposalCandidateReading extends NominationKey {
+export type ProposalCandidateReading<K = NominationKey> = K & {
   readonly ticked: boolean;
+};
+
+/** How one kind of proposal-format issue keys its entries. */
+export interface CandidateKeying<K> {
+  /** The hidden marker on the entry's checkbox line; the only place the key lives. */
+  readonly markerOf: (key: K) => string;
+  /** What the checklist line and the entry heading show. */
+  readonly titleOf: (key: K) => string;
+  /** The key of the last marker of this keying on the line; null when there is none or it does not parse. */
+  readonly keyIn: (line: string) => K | null;
+  readonly isSame: (a: K, b: K) => boolean;
 }
 
 export interface ProposalIssueSpec {
@@ -92,21 +103,16 @@ function truncated(text: string, maxLength: number): string {
   return `${text.slice(0, maxLength - ELLIPSIS.length)}${ELLIPSIS}`;
 }
 
-function checklistLine(entry: ProposalEntry): string {
-  const box = entry.ticked ? '[x]' : '[ ]';
-  return `- ${box} #${entry.issueNumber} · ${shownName(entry.scenarioName)} ${candidateMarker(entry)}`;
-}
+export { shownName as shownScenarioName, truncated as truncatedText };
 
 function sectionLines({ heading, text }: ProposalSection): string[] {
   return ['', `**${heading}**`, '', sanitised(text)];
 }
 
-function entryBlock(entry: ProposalEntry): string[] {
-  return ['', `### #${entry.issueNumber} · ${shownName(entry.scenarioName)}`, '', `In ${codeSpan(entry.featurePath)}`, ...entry.sections.flatMap(sectionLines)];
-}
-
 /** One checkbox per entry, then one block per entry with its sections, whose text is sanitised. */
-export function buildProposalBody(document: ProposalDocument): string {
+export function buildKeyedProposalBody<K>(document: ProposalDocument<K>, keying: CandidateKeying<K>): string {
+  const checklistLine = (entry: ProposalEntry<K>): string => `- ${entry.ticked ? '[x]' : '[ ]'} ${keying.titleOf(entry)} ${keying.markerOf(entry)}`;
+  const entryBlock = (entry: ProposalEntry<K>): string[] => ['', `### ${keying.titleOf(entry)}`, '', `In ${codeSpan(entry.featurePath)}`, ...entry.sections.flatMap(sectionLines)];
   return [
     document.heading,
     '',
@@ -126,36 +132,63 @@ function decodedName(encoded: string): string | null {
   }
 }
 
-/** The reading of a candidate line, keyed by the last marker on it; null for any other line or a malformed marker. */
-function readingOf(line: string): ProposalCandidateReading | null {
-  const box = CANDIDATE_LINE.exec(line);
-  const markers = box ? [...line.matchAll(CANDIDATE_MARKER)] : [];
+function nominationKeyIn(line: string): NominationKey | null {
+  const markers = [...line.matchAll(CANDIDATE_MARKER)];
   const marker = markers[markers.length - 1];
-  if (!box || !marker) return null;
+  if (!marker) return null;
 
   const issueNumber = Number(marker[1]);
   const scenarioName = decodedName(marker[2]);
   if (!Number.isSafeInteger(issueNumber) || issueNumber < 1 || scenarioName === null) return null;
-  return { issueNumber, scenarioName, ticked: box[1] !== ' ' };
+  return { issueNumber, scenarioName };
 }
 
 export function isSameCandidate(a: NominationKey, b: NominationKey): boolean {
   return a.issueNumber === b.issueNumber && a.scenarioName === b.scenarioName;
 }
 
-function mergedReading(readings: readonly ProposalCandidateReading[], reading: ProposalCandidateReading): readonly ProposalCandidateReading[] {
-  const at = readings.findIndex((known) => isSameCandidate(known, reading));
+export const NOMINATION_KEYING: CandidateKeying<NominationKey> = {
+  markerOf: candidateMarker,
+  titleOf: ({ issueNumber, scenarioName }) => `#${issueNumber} · ${shownName(scenarioName)}`,
+  keyIn: nominationKeyIn,
+  isSame: isSameCandidate,
+};
+
+/** The reading of a candidate line, keyed by the keying's last marker on it; null for any other line or a malformed marker. */
+function readingOf<K>(line: string, keying: CandidateKeying<K>): ProposalCandidateReading<K> | null {
+  const box = CANDIDATE_LINE.exec(line);
+  const key = box ? keying.keyIn(line) : null;
+  if (!box || key === null) return null;
+  return { ...key, ticked: box[1] !== ' ' };
+}
+
+function mergedReading<K>(keying: CandidateKeying<K>, readings: readonly ProposalCandidateReading<K>[], reading: ProposalCandidateReading<K>): readonly ProposalCandidateReading<K>[] {
+  const at = readings.findIndex((known) => keying.isSame(known, reading));
   if (at === -1) return [...readings, reading];
   return readings.map((known, index) => (index === at ? { ...known, ticked: known.ticked || reading.ticked } : known));
 }
 
-function isReading(reading: ProposalCandidateReading | null): reading is ProposalCandidateReading {
+function isReading<K>(reading: ProposalCandidateReading<K> | null): reading is ProposalCandidateReading<K> {
   return reading !== null;
 }
 
-/** Every candidate checkbox of the body in body order, each once, ticked when any of its lines is. Never throws. */
+/** Every candidate checkbox of the keying in body order, each once, ticked when any of its lines is. Never throws. */
+export function readKeyedCandidates<K>(body: string, keying: CandidateKeying<K>): readonly ProposalCandidateReading<K>[] {
+  const initial: readonly ProposalCandidateReading<K>[] = [];
+  return body
+    .split(LINE_BREAK)
+    .map((line) => readingOf(line, keying))
+    .filter(isReading)
+    .reduce((readings, reading) => mergedReading(keying, readings, reading), initial);
+}
+
+export function buildProposalBody(document: ProposalDocument): string {
+  return buildKeyedProposalBody(document, NOMINATION_KEYING);
+}
+
+/** Every Promotion Proposal candidate checkbox of the body in body order, each once, ticked when any of its lines is. Never throws. */
 export function readProposalCandidates(body: string): readonly ProposalCandidateReading[] {
-  return body.split(LINE_BREAK).map(readingOf).filter(isReading).reduce(mergedReading, []);
+  return readKeyedCandidates(body, NOMINATION_KEYING);
 }
 
 export function tickedCandidates(body: string): readonly NominationKey[] {

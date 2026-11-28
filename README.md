@@ -21,6 +21,7 @@ ADW is an agentic SDLC framework: it turns issues on GitHub, GitLab, or Jira int
 - **Scenario lifecycle sweep** — per-issue scenarios are removed 14 days after merge behind a static-check gate, from the per-issue and step-definition directories `.adw/scenarios.md` names; a step-definition file a remaining scenario still uses is kept, and for cucumber-js, cucumber-jvm and playwright-bdd the sweep files one `adw:chore` issue listing the step definitions that no feature file uses; for cucumber-jvm and playwright-bdd, the definitions a sweep's own removal leaves unused are listed by the next sweep.
 - **Scenario proof on the PR** — scenario results and their screenshots go into a `scenario_proof.md` for the reviewer, and a JUnit summary with inline images is posted as a PR comment.
 - **Scenario promotion by nomination** — the scenario agent may tag one new scenario per issue `@nominated`, and once a week the cron gathers a repository's Nominations of merged issues into one Promotion Proposal, with an analysis and a checkbox per candidate, for the owner to decide by closing it; the cron then files one `adw:chore` implementation issue for the candidates ticked when it was closed as completed, which merges without a second human gate, and declines the others; promotion into `features/regression/` stays a human decision.
+- **Regression Suite audit** — `bunx tsx adws/adwRegressionAudit.tsx [--target-repo owner/repo]` files one `adw:none` audit issue that lists every regression scenario with its execution level, its covering unit test and a keep-or-remove recommendation, the scenarios to keep ticked in advance; closing it as completed makes the cron file one `adw:chore` removal issue, which also deletes the step definitions left unused and prunes the vocabulary, and closing it as not planned, or leaving it open, changes nothing.
 - **Multi-provider support** — `IssueTracker`/`CodeHost` ports from `@paysdoc/devplatform` back GitHub, GitLab and Jira issue trackers and GitHub/GitLab code hosts, plus GitHub Projects V2 board automation.
 - **Resilience primitives** — worktree isolation, per-issue spawn locks, PID liveness and heartbeats, takeover with worktree reuse probing, hung-orchestrator detection, dev-server and device janitors, and remote stage reconciliation.
 - **Rate-limit and auth recovery** — in-process waits for known reset times, a per-repo pause queue with automatic resume, and a `paused_auth` queue with Slack alerts.
@@ -331,6 +332,21 @@ Three optional sections activate the regression-suite contract. When absent, the
 
 Promoting a per-issue scenario into `features/regression/` is a deliberate human decision. The scoring promotion sweep, with its threshold ramp, its `@promotion-suggested-<date>` tag and its rot/reuse advisory comment on promotion PRs, was removed under [ADR-0068](docs/adr/0068-promotion-by-nomination-and-human-decided-proposal.md). A per-issue scenario that still carries an old suggestion tag is swept on the normal 14-day rule. The scenario agent may nominate at most one scenario it creates per issue with the `@nominated` tag (`@nomination-declined` marks one the owner declined, never nominated again), and `adws/promotion/nominationCollector.ts` collects the Nominations of merged issues from the default branch. The cron checks once a day (`PROMOTION_PROPOSAL_INTERVAL_CYCLES`) whether a repository's Promotion Proposal is due (`adws/triggers/promotionProposalPass.ts`). At most once every `PROMOTION_PROPOSAL_INTERVAL_DAYS` (default 7), counted from the newest proposal on the forge, and only while no proposal is open, it files one Promotion Proposal for the Nominations of merged issues that no earlier proposal listed. Each candidate gets a checkbox and the analysis `/promote_regression_vocabulary` writes for it: why it qualifies, how it fits the Regression Suite, and its overlap with the scenarios already there. The proposal is labelled `adw:none`, so the pipeline never works it, and `promotion-proposal`. Once a day (`PROMOTION_DECISION_INTERVAL_CYCLES`), right after the Per-Issue Sweep, the cron's decision pass (`adws/triggers/promotionDecisionPass.ts`, deciding through the pure `adws/promotion/promotionDecider.ts`) acts on each proposal the owner has decided. Closing a proposal as completed approves the candidates ticked at that moment: ADW files one implementation issue labelled `adw:chore` and `regression-promotion`, never `hitl`, that links the proposal and names the approved scenarios. The chore pipeline works it without a scenario-writing phase: it moves each scenario on its own into the Regression Suite, reworded to the Vocabulary Registry, with the step definitions it needs, runs its test and review phases, and pre-approves the pull request, which merges without a second human gate. Every candidate not approved is declined: closing a proposal as not planned, or as completed with nothing ticked, declines them all, and so does leaving it open for 30 days, after which ADW closes it with a comment. A declined scenario's `@nominated` becomes `@nomination-declined` through an immediately merged pull request from `chore/nomination-decline`, so no later proposal offers it and the Per-Issue Sweep removes it on its 14-day rule. ADW leaves one comment with a hidden decision marker on each proposal it acts on, so it acts on each proposal once, also across cron restarts. The Per-Issue Sweep keeps the per-issue files of the candidates of every proposal not yet decided, open or closed, and of the scenarios every open implementation issue promotes, so their step definitions count as used and the unused step definition chore does not list them.
 
+### Regression Suite audit
+
+The Regression Suite audit applies the layer rule of [ADR-0067](docs/adr/0067-scenarios-prove-only-behaviour-at-a-declared-real-boundary.md) to a suite built before it, once per repository, through the proposal mechanism of [ADR-0068](docs/adr/0068-promotion-by-nomination-and-human-decided-proposal.md). The owner starts it by hand:
+
+```sh
+bunx tsx adws/adwRegressionAudit.tsx                                              # ADW's own repository
+bunx tsx adws/adwRegressionAudit.tsx --target-repo owner/repo [--clone-url <url>]  # a target repository
+```
+
+The command exits 0 only when it filed the audit with every page. It refuses, with exit 1, while an audit of the repository is still open (close that one as not planned to run the command again), and when the forge cannot list the audits, no checkout of the default branch can be made, the Regression Suite holds no scenario or the Gherkin parser rejects one of its feature files. It audits every scenario of every `.feature` file under the `## Regression Scenario Directory` that `.adw/scenarios.md` names (default `features/regression`), read from a checkout of the default branch on `chore/regression-audit` that it never commits to; a `@regression` scenario outside that directory is not audited. The audit agent (`/audit_regression_suite`, `adws/agents/regressionAuditAgent.ts`) judges the scenarios in batches of 15 (`MAX_AUDIT_BATCH_SCENARIOS`) and writes nothing. For each scenario it traces the step definitions into the support code and names the Real Boundary the step code drives, or says that it runs in-process, whatever its `@boundary-<name>` tag claims. It names the unit test that asserts the same behaviour, if any, and recommends `keep` or `remove` with a reason: remove when the scenario runs in-process and a unit test covers it, when a scenario that drives a Real Boundary already guards the same behaviour, or when its step definitions rot; keep an in-process scenario that no unit test covers, saying that a unit test would replace it.
+
+ADW files the result as one issue labelled `adw:none` and `regression-audit`, with one checkbox per scenario. A tick means keep, and the scenarios recommended to keep are ticked in advance. Each scenario shows its execution level (a Real Boundary's name or In-process), its covering unit test ("None found." when there is none) and the recommendation with its reason. A suite too large for one issue description continues on numbered page comments that ADW posts on the same issue, and the boxes of every page count. To decide, tick what to keep, untick what to remove, and close the issue as completed.
+
+Once a day (`PROMOTION_DECISION_INTERVAL_CYCLES`), right after the Promotion Proposal decision pass, the cron's Regression Suite audit decision pass (`adws/triggers/regressionAuditDecisionPass.ts`, ruling through the audit rules of `adws/promotion/promotionDecider.ts`) acts on each audit the owner closed. Closed as completed with at least one scenario unticked, the audit gets one chore issue labelled `adw:chore` and `regression-audit-removal`, never `hitl`, which links the audit and lists the unticked scenarios by feature file. A later pass finds that issue again by its `Removes: Regression Suite audit #N` line instead of filing a second one. The chore pipeline deletes the listed scenarios (and a feature file left empty), deletes the step definitions no remaining feature file uses with the helpers only they used, and prunes the Vocabulary Registry to the phrases a remaining Regression Suite scenario still uses; it runs its test and review phases, and its pull request merges without a second human gate. Closed as completed with nothing unticked, the audit keeps every scenario and nothing is filed. Closed as not planned, it changes nothing, and left open it changes nothing for any length of time: an audit never expires, and ADW never closes one. ADW leaves one comment with a hidden decision marker on each audit it acts on, so it acts on each audit once, also across cron restarts.
+
 ### Running BDD scenarios on the host
 
 ```bash
@@ -393,6 +409,7 @@ Docker execution is entirely optional — the test suite runs identically on the
 ├── commands/           # Claude Code slash commands
 │   ├── adw_init.md
 │   ├── align_plan_scenarios.md
+│   ├── audit_regression_suite.md  # Regression Suite audit of a batch of scenarios: execution level, covering unit test and keep/remove, answered as JSON; writes nothing
 │   ├── bug.md
 │   ├── chore.md
 │   ├── classify_issue.md
@@ -516,6 +533,7 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   ├── adwPlanBuildTest.test.ts
 │   ├── adwPlanBuildTestReview.test.ts
 │   ├── adwUpgrade.test.ts
+│   ├── auditRegressionSuitePrompt.test.ts
 │   ├── buildPromptsScope.test.ts
 │   ├── checkBranchNames.test.ts
 │   ├── checkGitGhGuard.test.ts
@@ -552,6 +570,7 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   │   ├── gitAgent.test.ts
 │   │   ├── proposalAnalysisAgent.test.ts
 │   │   ├── refactorAgent.test.ts
+│   │   ├── regressionAuditAgent.test.ts
 │   │   ├── reviewPromptArgs.test.ts
 │   │   ├── scenarioFidelityAgent.test.ts
 │   │   ├── testAgent.test.ts
@@ -574,6 +593,7 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   ├── refactorAgent.ts  # Applies coding-guideline fixes via the /refactor skill (mirrors patchAgent for guideline violations)
 │   ├── prAgent.ts
 │   ├── proposalAnalysisAgent.ts  # Promotion Proposal analysis over /promote_regression_vocabulary: why each candidate qualifies, how it fits the Regression Suite and its overlaps, validated as one analysis per candidate
+│   ├── regressionAuditAgent.ts  # Regression Suite audit of one batch over /audit_regression_suite: boundary or in-process, covering unit test and keep/remove with a reason, validated as one audit per scenario
 │   ├── resolutionAgent.ts  # Plan-scenario mismatch resolution
 │   ├── reviewAgent.ts
 │   ├── reviewPromptArgs.ts  # ReviewIssueKind and ReviewPromptContext — the typed arguments the review prompt receives (guidance section, issue kind, scenario image paths)
@@ -1005,7 +1025,6 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   ├── decidePostReviewOutcome.ts  # Pure post-review gate: computes PostReviewOutcome (writeAwaitingMerge, workflowStage) from reviewPassed flag
 │   ├── prReviewCompletion.ts  # PR review completion/error handling
 │   ├── prReviewPhase.ts  # PR review phase implementation — initializePRReviewWorkflow accepts an optional LaunchBoundary and reuses its providers for createRepoContext when the identities agree, mirroring workflowInit.ts (#796)
-│   ├── startupFailureLog.ts  # recordStartupFailure — writes a detached orchestrator's startup failure to its own execution log (never throws)
 │   ├── proofPublishPhase.ts  # Publishes scenario proof comment to the PR after scenarioTestPhase
 │   ├── reviewPromptContext.ts  # Builds the ReviewPromptContext for a workflow; reviewIssueKind maps issue type + labels (regression-promotion) to a ReviewIssueKind
 │   ├── reviewPatchHelpers.ts  # Dispatches review blockers to patchAgent or refactorAgent based on blocker type
@@ -1087,9 +1106,18 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   │   ├── perIssueSweepPersistBase.test.ts
 │   │   ├── perIssueSweepStepUsage.test.ts
 │   │   ├── perIssueSweepStepUsage.unusedSteps.test.ts
+│   │   ├── promotionDecisionPass.helpers.ts  # Shared fakes for the promotion decision pass tests
+│   │   ├── promotionDecisionPass.test.ts
 │   │   ├── promotionProposalDefaults.test.ts
+│   │   ├── legacy/
+│   │   │   └── promotionProposalIssues.legacy.ts  # The base branch's promotionProposalIssues.ts, compared with the label-parameterised listings
+│   │   ├── promotionProposalIssues.equivalence.test.ts  # Seeded comparison of the listings with the base branch's copy
 │   │   ├── promotionProposalIssues.test.ts
 │   │   ├── promotionProposalPass.test.ts
+│   │   ├── regressionAuditDecisionPass.test.ts
+│   │   ├── regressionAuditIssues.test.ts
+│   │   ├── regressionAuditRun.test.ts
+│   │   ├── regressionAuditRunDefaults.test.ts
 │   │   ├── sweepImportGraph.test.ts
 │   │   ├── sweepRemovalGate.test.ts
 │   │   ├── rateLimitProbe.test.ts
@@ -1127,9 +1155,16 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   ├── perIssueScenarioSweep.ts  # Cron probe: deletes per-issue feature-{N}.feature (+ feature-{N}.* / feature-{N}-* step defs, + step defs whose feature is gone) 14 days after the issue's PR merges, from the directories `.adw/scenarios.md` names, keeping step-def files a remaining scenario still uses and the stale scenarios an open Promotion Proposal lists; every batch through sweepRemovalGate; acts on the injected launch boundary's repo (git ops on its GitContext, merged-PR lookups via its CodeHost), no identity resolution of its own (#797)
 │   ├── perIssueSweepPersist.ts  # Persists a sweep removal batch via a dedicated worktree/branch/immediately-merged PR, resolved from the passed launch boundary — worktree ops on its GitContext, PR ops on its CodeHost (#797)
 │   ├── perIssueSweepStepUsage.ts  # The sweep's dry run that writes the scenario runner's usage report, the step files it keeps out of a removal batch, and the reconcile that files at most one unused-step `adw:chore` issue per repository; never throws
+│   ├── promotionDecisionDefaults.ts  # The decision pass's defaults on the launch boundary: proposal and implementation-issue listings, the `chore/nomination-decline` checkout and immediately merged decline PR, implementation-issue filing, the decision record and the close of an expired proposal
+│   ├── promotionDecisionPass.ts  # Daily Promotion Proposal decision pass: acts once on each decided or 30-day-old proposal — files the `adw:chore` implementation issue for the approved candidates, declines the others, leaves a decision record
 │   ├── promotionProposalDefaults.ts  # The weekly pass's defaults on the launch boundary: proposal listing, read-only default-branch checkout, merge lookup, analysis agent run in the checkout, filing labelled `adw:none` first
-│   ├── promotionProposalIssues.ts  # The repository's Promotion Proposals as the forge lists them (label search), the open proposals' candidates, and the sweep's exemptions
+│   ├── promotionProposalIssues.ts  # The repository's Promotion Proposals as the forge lists them (label search), the open proposals' candidates, and the sweep's exemptions; the listings take their label, so the Regression Suite audits and their removal issues are listed by the same code
 │   ├── promotionProposalPass.ts  # Weekly Promotion Proposal pass: files one proposal of the eligible Nominations when none is open or recent; never throws
+│   ├── regressionAuditDecisionDefaults.ts  # The audit decision pass's defaults on the launch boundary: audit and removal-issue listings, removal-issue filing and the read-back decision record
+│   ├── regressionAuditDecisionPass.ts  # Daily Regression Suite audit decision pass: files one `adw:chore` removal issue for an audit closed as completed with scenarios unticked, records each decided audit once, never touches an open one; never throws
+│   ├── regressionAuditIssues.ts  # The Regression Suite audits and audit removal issues as the forge lists them, and filing an issue whose labels must all land
+│   ├── regressionAuditRun.ts  # The hand-started Regression Suite audit: refuses while an audit is open, audits the suite in batches of 15 in a read-only checkout and files the audit with its page comments; never throws
+│   ├── regressionAuditRunDefaults.ts  # The audit run's defaults on the launch boundary: audit listing, `chore/regression-audit` checkout, regression feature files, the agent per batch, filing, page comments and their read-back
 │   ├── sweepImportGraph.ts  # Pure relative-import graph: keeps removal candidates a surviving file still imports; maps tsc TS2307 output back to removed files
 │   ├── sweepRemovalGate.ts  # Post-removal gate in the sweep worktree: base checks, apply removals, re-run static checks, restore files reported missing, hard-fail (discard batch) otherwise
 │   ├── cronProcessGuard.ts  # Duplicate cron process prevention
@@ -1164,19 +1199,38 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   ├── types.ts        # R2 type definitions
 │   ├── uploadService.ts  # File upload logic
 │   └── index.ts
-├── promotion/          # Vocabulary registry and scenario parsers, nomination collector, Promotion Proposal format and pass decisions
+├── promotion/          # Vocabulary registry and scenario parsers, nomination collector, Promotion Proposal format, pass decisions and proposal decisions, and the Regression Suite audit
 │   ├── __tests__/      # Vitest unit tests
 │   │   ├── nominationCollector.test.ts
+│   │   ├── nominationDecline.test.ts
 │   │   ├── perIssueScenarioFiles.test.ts
+│   │   ├── legacy/
+│   │   │   └── proposalBody.legacy.ts  # The base branch's proposalBody.ts, compared with the keyed proposal module
+│   │   ├── promotionDecider.audit.test.ts
+│   │   ├── promotionDecider.test.ts
+│   │   ├── promotionImplementationIssue.test.ts
+│   │   ├── proposalBody.equivalence.test.ts  # Seeded comparison of the proposal module with the base branch's copy
+│   │   ├── proposalBody.keying.test.ts
 │   │   ├── proposalBody.test.ts
+│   │   ├── proposalDecisionRecord.audit.test.ts
+│   │   ├── proposalDecisionRecord.test.ts
 │   │   ├── proposalPassDecision.test.ts
+│   │   ├── regressionAudit.test.ts
+│   │   ├── regressionAuditRemoval.test.ts
 │   │   ├── scenarioParser.test.ts
 │   │   └── vocabularyParser.test.ts
-│   ├── index.ts        # Barrel re-exporting the parsers, the nomination collector, the per-issue file reader, the proposal format and the pass decisions
+│   ├── index.ts        # Barrel re-exporting the parsers, the nomination collector, the per-issue and regression file readers, the proposal format, the pass decisions, the decider and the Regression Suite audit
 │   ├── nominationCollector.ts  # Pure collector of `@nominated` / `@nomination-declined` Per-Issue Scenarios of merged issues, with their NominationState (collectNominations)
+│   ├── nominationDecline.ts  # Pure decline edit: turns `@nominated` into `@nomination-declined` on the named scenarios, every other byte unchanged (declineNominations)
 │   ├── perIssueScenarioFiles.ts  # Reads the Per-Issue Scenario files of a default-branch checkout (readPerIssueScenarioFiles)
-│   ├── proposalBody.ts  # Pure proposal format: builds a body with one checkbox per candidate, keyed by issue and scenario name, and reads the ticks back from a hand-edited body; tick = promote (Promotion Proposal) or keep (audit)
+│   ├── promotionDecider.ts  # Pure ruling on each Promotion Proposal (approve ticked on close-as-completed, decline on not-planned/empty/30-day expiry) and the candidates the Per-Issue Sweep keeps, plus the audit rules: remove the unticked on close-as-completed, change nothing otherwise, never expire
+│   ├── promotionImplementationIssue.ts  # Pure body of the `adw:chore` implementation issue filed for approved candidates, and its marker lookup
+│   ├── proposalBody.ts  # Pure proposal format: builds a body with one checkbox per candidate, keyed by a candidate keying (issue + scenario name for proposals, feature file + scenario name for audits), and reads the ticks back from a hand-edited body; tick = promote (Promotion Proposal) or keep (audit)
+│   ├── proposalDecisionRecord.ts  # Pure decision comment with a hidden marker so each proposal or audit is acted on once, also across cron restarts
 │   ├── proposalPassDecision.ts  # Pure decisions of the weekly pass: whether a proposal may be filed, which Nominations it offers (capped), which candidates the open proposals exempt from the sweep
+│   ├── regressionAudit.ts  # Pure Regression Suite audit: the inventory keyed by feature file and scenario name, the audit issue with its page comments (tick = keep), and the reading of the ticks back
+│   ├── regressionAuditRemoval.ts  # Pure body of the `adw:chore` removal issue filed for an audit's unticked scenarios, and its marker lookup
+│   ├── regressionScenarioFiles.ts  # Reads the Regression Suite's feature files of a default-branch checkout (readRegressionScenarioFiles)
 │   ├── scenarioParser.ts      # Parses Gherkin .feature files into Scenario objects, including scenarios nested in Rule blocks
 │   ├── vocabularyParser.ts    # Parses features/regression/vocabulary.md into VocabularyRegistry
 │   └── types.ts        # Shared types (VocabularyEntry, Scenario, Step, etc.)
@@ -1225,6 +1279,7 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 ├── adwUpgrade.tsx         # Framework upgrade orchestrator — regenerates .adw/ when hash drifts; opened as winner of upgradeClaim; exempt from initializeWorkflow(). main() builds one buildLaunchBoundary() and exported buildDefaultUpgradeDeps(providers, gitCtx) sources every forge dep (labels, comments, PR create/merge, board move) from it — the ad-hoc createGitHubCodeHost(repoId) construction and the six direct GitContext forge-semantic calls are gone (#796)
 ├── adwBuildHelpers.ts
 ├── adwClearComments.tsx
+├── adwRegressionAudit.tsx  # Hand-started Regression Suite audit of one repository (`--target-repo owner/repo`, default ADW's own): files one `adw:none` audit issue; exits 0 only when it was filed with every page
 ├── adwDocument.tsx
 ├── adwPatch.tsx
 ├── adwPlan.tsx

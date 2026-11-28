@@ -1,13 +1,14 @@
 /**
- * Pure. The comment ADW leaves on a Promotion Proposal it acted on. It tells the owner what ADW did, and its hidden marker is
- * the durable record that the proposal was acted on: a proposal that carries one is never acted on again, so a cron restart
- * cannot repeat a decision.
+ * Pure. The comment ADW leaves on a Promotion Proposal or a Regression Suite audit it acted on. It tells the owner what ADW did,
+ * and its hidden marker is the durable record that the issue was acted on: an issue that carries one is never acted on again,
+ * so a cron restart cannot repeat a decision.
  */
 
 import { codeSpan } from '../core/unusedStepIssueBody.ts';
 import type { NominationKey } from './nominationCollector.ts';
-import type { DeclineReason } from './promotionDecider.ts';
+import type { AuditUnchangedReason, DeclineReason } from './promotionDecider.ts';
 import { PROMOTION_PROPOSAL_EXPIRY_DAYS } from './proposalBody.ts';
+import type { AuditScenarioKey } from './regressionAudit.ts';
 
 export const PROPOSAL_DECISION_MARKER = 'adw-proposal-decision';
 
@@ -23,6 +24,10 @@ export interface DecisionCommentInput {
   readonly implementationIssue: number | null;
 }
 
+export type AuditDecisionCommentInput =
+  | { readonly kind: 'removal_filed'; readonly removalIssue: number; readonly kept: readonly AuditScenarioKey[]; readonly removed: readonly AuditScenarioKey[] }
+  | { readonly kind: 'unchanged'; readonly reason: AuditUnchangedReason; readonly kept: readonly AuditScenarioKey[] };
+
 const OUTCOMES: readonly DecisionOutcome[] = ['approved', 'declined', 'expired'];
 const DECISION_MARKER = new RegExp(`<!--\\s*${PROPOSAL_DECISION_MARKER}:([\\w-]+)\\s*-->`);
 
@@ -33,6 +38,17 @@ const DECLINE_SUMMARIES: Readonly<Record<DeclineReason, string>> = {
 };
 
 const UNEXPLAINED_DECLINE = 'ADW declined every candidate of this Promotion Proposal.';
+
+const UNCHANGED_AUDIT_SUMMARIES: Readonly<Record<AuditUnchangedReason, (kept: number) => string>> = {
+  not_planned: () => 'This Regression Suite audit was closed as not planned, so ADW changed nothing.',
+  nothing_unticked: (kept) => `No scenario was unticked when this Regression Suite audit was closed as completed, so ADW keeps all ${kept} and filed nothing.`,
+};
+
+/** A close as not planned reads as declined, like a proposal's; a close as completed reads as approved, whatever it removes. */
+const UNCHANGED_AUDIT_OUTCOMES: Readonly<Record<AuditUnchangedReason, DecisionOutcome>> = {
+  not_planned: 'declined',
+  nothing_unticked: 'approved',
+};
 
 const DECLINED_FOLLOW_UP =
   'The declined scenarios now carry `@nomination-declined`: the Per-Issue Sweep removes them on its 14-day rule, and no later Promotion Proposal offers them.';
@@ -73,6 +89,16 @@ export function buildDecisionComment(input: DecisionCommentInput): string {
     ...(input.declined.length > 0 ? [DECLINED_FOLLOW_UP, ''] : []),
     `<!-- ${PROPOSAL_DECISION_MARKER}:${input.outcome} -->`,
   ].join('\n');
+}
+
+function auditSummaryOf(input: AuditDecisionCommentInput): string {
+  if (input.kind === 'unchanged') return UNCHANGED_AUDIT_SUMMARIES[input.reason](input.kept.length);
+  return `ADW filed #${input.removalIssue} to remove the ${scenarios(input.removed.length)} unticked when this Regression Suite audit was closed as completed, with the step definitions they leave unused and the Vocabulary Registry phrases no remaining scenario uses; it keeps the other ${input.kept.length}.`;
+}
+
+export function buildAuditDecisionComment(input: AuditDecisionCommentInput): string {
+  const outcome = input.kind === 'unchanged' ? UNCHANGED_AUDIT_OUTCOMES[input.reason] : 'approved';
+  return [`**${auditSummaryOf(input)}**`, '', `<!-- ${PROPOSAL_DECISION_MARKER}:${outcome} -->`].join('\n');
 }
 
 /** Any marker means the proposal was acted on, so one whose outcome is unknown reads as declined. */

@@ -47,7 +47,7 @@ function jsonArrayText(output: string): string | null {
   return start !== -1 && end > start ? trimmed.slice(start, end + 1) : null;
 }
 
-function parsedArray(output: string): ExtractionResult<readonly unknown[]> {
+export function parsedArray(output: string): ExtractionResult<readonly unknown[]> {
   const text = jsonArrayText(output);
   if (text === null) return failure('Could not find a JSON array in the analysis output');
   try {
