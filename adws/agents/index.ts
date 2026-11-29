@@ -86,12 +86,6 @@ export {
 } from './scenarioAgent';
 
 export {
-  runStepDefAgent,
-  type StepDefAgentResult,
-  type RemovedScenario,
-} from './stepDefAgent';
-
-export {
   runInstallAgent,
 } from './installAgent';
 
@@ -130,3 +124,10 @@ export {
   runDiffEvaluatorAgent,
   type DiffEvaluatorVerdict,
 } from './diffEvaluatorAgent';
+
+export {
+  runProposalAnalysisAgent,
+  extractProposalAnalyses,
+  proposalAnalysisSchema,
+  type ProposalAnalysisCandidate,
+} from './proposalAnalysisAgent';

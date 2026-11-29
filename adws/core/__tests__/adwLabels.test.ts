@@ -1,8 +1,18 @@
 import { describe, it, expect } from 'vitest';
 import {
+  ADW_LABEL_DEFINITIONS,
+  ADW_NONE_LABEL,
+  ADW_PROMOTION_PROPOSAL_LABEL,
+  ADW_REGRESSION_AUDIT_LABEL,
+  ADW_REGRESSION_AUDIT_REMOVAL_LABEL,
+  PROMOTION_PROPOSAL_LABEL_DEFINITION,
+  REGRESSION_AUDIT_LABEL_DEFINITION,
+  REGRESSION_AUDIT_REMOVAL_LABEL_DEFINITION,
+  REGRESSION_AUDIT_REMOVAL_LABELS,
   readAdwLabels,
   readAdwLabelNames,
   issueTypeToAdwLabel,
+  resolveAdwLabelDefinition,
 } from '../adwLabels';
 
 function makeIssue(...labelNames: string[]): { labels: string[] } {
@@ -116,5 +126,63 @@ describe('issueTypeToAdwLabel', () => {
 
   it('/adw_init → null (no classification label)', () => {
     expect(issueTypeToAdwLabel('/adw_init')).toBeNull();
+  });
+});
+
+describe('the Promotion Proposal label', () => {
+  it('promotion-proposal together with adw:none reads as opted out, with no classification and no conflict', () => {
+    expect(readAdwLabelNames([ADW_NONE_LABEL, ADW_PROMOTION_PROPOSAL_LABEL])).toEqual({ optOut: true, classification: null, conflict: false });
+  });
+
+  it('promotion-proposal is not provisioned at cron start but resolves to its own definition', () => {
+    expect(ADW_LABEL_DEFINITIONS.map((definition) => definition.name)).not.toContain(ADW_PROMOTION_PROPOSAL_LABEL);
+    expect(resolveAdwLabelDefinition(ADW_PROMOTION_PROPOSAL_LABEL)).toEqual(PROMOTION_PROPOSAL_LABEL_DEFINITION);
+    expect(PROMOTION_PROPOSAL_LABEL_DEFINITION.name).toBe('promotion-proposal');
+  });
+});
+
+describe('the Regression Suite audit labels', () => {
+  describe('resolveAdwLabelDefinition', () => {
+    const colours = [...ADW_LABEL_DEFINITIONS, REGRESSION_AUDIT_LABEL_DEFINITION, REGRESSION_AUDIT_REMOVAL_LABEL_DEFINITION, PROMOTION_PROPOSAL_LABEL_DEFINITION].map(
+      (definition) => definition.color,
+    );
+
+    it('returns the regression-audit definition', () => {
+      expect(resolveAdwLabelDefinition(ADW_REGRESSION_AUDIT_LABEL)).toEqual(REGRESSION_AUDIT_LABEL_DEFINITION);
+      expect(REGRESSION_AUDIT_LABEL_DEFINITION).toMatchObject({ name: 'regression-audit', description: 'Regression Suite audit: the owner decides it; ADW never works it' });
+      expect(colours.filter((colour) => colour === REGRESSION_AUDIT_LABEL_DEFINITION.color)).toHaveLength(1);
+    });
+
+    it('returns the regression-audit-removal definition', () => {
+      expect(resolveAdwLabelDefinition(ADW_REGRESSION_AUDIT_REMOVAL_LABEL)).toEqual(REGRESSION_AUDIT_REMOVAL_LABEL_DEFINITION);
+      expect(REGRESSION_AUDIT_REMOVAL_LABEL_DEFINITION).toMatchObject({
+        name: 'regression-audit-removal',
+        description: 'Removes the scenarios the owner unticked in a Regression Suite audit',
+      });
+      expect(colours.filter((colour) => colour === REGRESSION_AUDIT_REMOVAL_LABEL_DEFINITION.color)).toHaveLength(1);
+    });
+  });
+
+  describe('REGRESSION_AUDIT_REMOVAL_LABELS', () => {
+    it('is adw:chore then regression-audit-removal, without hitl', () => {
+      expect([...REGRESSION_AUDIT_REMOVAL_LABELS]).toEqual(['adw:chore', 'regression-audit-removal']);
+      expect(REGRESSION_AUDIT_REMOVAL_LABELS).not.toContain('hitl');
+    });
+  });
+
+  describe('readAdwLabelNames', () => {
+    it('neither audit label classifies an issue', () => {
+      expect(readAdwLabelNames([ADW_REGRESSION_AUDIT_LABEL])).toEqual({ optOut: false, classification: null, conflict: false });
+      expect(readAdwLabelNames([ADW_REGRESSION_AUDIT_REMOVAL_LABEL])).toEqual({ optOut: false, classification: null, conflict: false });
+      expect(readAdwLabelNames([ADW_NONE_LABEL, ADW_REGRESSION_AUDIT_LABEL])).toEqual({ optOut: true, classification: null, conflict: false });
+    });
+  });
+
+  describe('ADW_LABEL_DEFINITIONS', () => {
+    it('does not hold the audit labels', () => {
+      const names = ADW_LABEL_DEFINITIONS.map((definition) => definition.name);
+      expect(names).not.toContain(ADW_REGRESSION_AUDIT_LABEL);
+      expect(names).not.toContain(ADW_REGRESSION_AUDIT_REMOVAL_LABEL);
+    });
   });
 });

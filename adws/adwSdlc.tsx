@@ -20,14 +20,12 @@ import {
   executeScenarioPhase,
   executeAlignmentPhase,
   executeBuildPhase,
-  executeStepDefPhase,
   executeUnitTestPhase,
   runScenarioTestFixLoop,
   runReviewRetryLoop,
   executePRPhase,
   executeDocumentPhase,
   executeProofPublishPhase,
-  executePromotionRotAdvisory,
   handleWorkflowError,
 } from './workflowPhases';
 import { persistTokenCounts } from './cost';
@@ -62,7 +60,6 @@ async function main(): Promise<void> {
       await runPhasesParallel(config, tracker, [executePlanPhase, executeScenarioPhase]);
       await runPhase(config, tracker, executeAlignmentPhase);
       await runPhase(config, tracker, executeBuildPhase);
-      await runPhase(config, tracker, executeStepDefPhase, 'stepDef');
       const unitTestResult = await runPhase(config, tracker, executeUnitTestPhase);
 
       const scenarios = await runScenarioTestFixLoop(config, tracker);
@@ -97,7 +94,6 @@ async function main(): Promise<void> {
 
       await runPhase(config, tracker, executePRPhase);
       await runPhase(config, tracker, executeProofPublishPhase);
-      await runPhase(config, tracker, executePromotionRotAdvisory);
 
       // Do NOT call completeWorkflow —
       // that overwrites the stage with 'completed'. adwMerge.tsx handles completion after merge.

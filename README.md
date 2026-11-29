@@ -4,54 +4,33 @@ ADW is an agentic SDLC framework: it turns issues on GitHub, GitLab, or Jira int
 
 ## What it does
 
-- **End-to-end SDLC orchestration** — `adwSdlc.tsx` composes plan, plan-validation, build, test, PR, review, auto-merge, and document phases into a single pipeline per issue.
-- **Composable orchestrators** — run individual phases (`adwPlan`, `adwBuild`, `adwTest`, `adwDocument`, `adwPrReview`, `adwPatch`, `adwMerge`) or pre-wired combos (`adwPlanBuild`, `adwPlanBuildTest`, `adwPlanBuildReview`, `adwPlanBuildDocument`, `adwPlanBuildTestReview`).
-- **Issue classification & routing** — auto-classifies an issue as `/chore`, `/bug`, `/feature`, or `/pr_review` via LLM heuristic and routes it to the right orchestrator; `adw:*` GitHub labels provide a deterministic override that bypasses AI classification entirely; body/comment slash-commands are not processed.
-- **Chore fast-path with LLM diff gate** — `adwChore` builds, runs unit tests, opens a PR, then asks Haiku to classify the diff as `safe` (auto-merge) or `regression_possible` (full review path).
-- **Static-check gates and a per-repo unit-test switch** — the unit-test phase first runs type check, additional type checks, lint and build from `.adw/commands.md` through `adws/core/checkRunner.ts`: each check's exit code is its verdict, `N/A` is skipped, and a red check goes to a static-check fix loop with no cap (`adws/core/staticCheckFixLoop.ts`). Every round is judged by a pure fix-round guard (`adws/core/fixRoundGuard.ts`) that rejects and reverts suppression comments (a framework table by language, plus the repository's own `## Suppression Patterns` additions in `.adw/commands.md`) and edits to lint, compiler or build configuration, `.adw/commands.md` or `features/playwright.config.*`. The loop stops when a round makes no progress (identical check output, or a rejected round) and parks the workflow as `human_gated` with a park comment (`adws/forge/parkComment.ts`) that names the failing check and says what `## Retry` and `## Continue` do; `## Retry` continues the loop. Target repos can opt out of the test run by setting `unitTests: false` in `.github/adw.yml`; defaults to enabled. That skips only the test run: the static checks still run, and `/test` runs only the unit-test command. The file also controls upgrade-PR HITL gating (`hitl: true` defers auto-merge of framework-upgrade PRs to human review).
-- **Baseline gate on the base branch** — before any work, every orchestrator that runs gates (`executeBaselinePhase`, `adws/phases/baselinePhase.ts`) checks the base branch out in a separate worktree, installs its dependencies, runs the static checks there (`runBaselineChecks`, `adws/core/baselineGate.ts`) and starts the dev server its `.adw/commands.md` declares. A red base parks the workflow as `human_gated` with a park comment (`baseline_red`, or `base_server_down` when the server does not start); a green one is recorded in the top-level state. A `@regression` scenario that fails on the change is re-run alone on the base branch (`adws/phases/baseScenarioRerun.ts`), on devices of its own when the application profile has platforms: one that fails there too parks the workflow (`pre_existing_regression`) instead of going to the fix agent, and one that passes there goes to the fix agent as before. No full regression run happens on the base branch. The base worktree is removed when the run ends.
-- **Application type decides the evidence** — `## Application Type` in `.adw/project.md` (`cli`, `web` or `mobile:kotlincm`) has no default. `adw_init` detects `cli` and `web`; it preserves `mobile:kotlincm` but never detects it, because only the repository's owner sets it, by hand. The framework-owned mapping `adws/core/applicationType.ts` turns it into the scenario runner mode, the evidence kinds, the device platforms (`android` and `ios` for `mobile:kotlincm`, none for `cli` and `web`) and the review guidance section; consumers read the mapping, never the type. A missing or unknown type parks the issue as `human_gated` with the `missing_application_type` park comment (`adws/phases/applicationTypeGate.ts`), which says to re-run `adw_init`; `## Retry` re-reads the section after merging the latest default branch. A profile with platforms also reads four device-source sections from `.adw/project.md` (`## Android System Image`, `## Android Device Profile`, `## iOS Device Type` and `## iOS Runtime`; `adws/core/deviceSourceConfig.ts`): the scenario phase fails, naming the first one that is missing or empty, before it runs anything, and the issue is not parked; `cli` and `web` ignore the sections. Once the sections are there, the scenario phase runs the scenario proof on one Android emulator and one iOS simulator that ADW creates for the workflow from them (`adws/core/deviceLifecycle.ts`): both are named `adw-<adwId>`, the emulator boots headless on a console port of its own, and ADW waits until each is ready. The scenario command gets them as `ADW_ANDROID_AVD`, `ADW_ANDROID_SERIAL` and `ADW_IOS_UDID`, beside `ADW_PROOF_DIR`, `ADW_JUNIT_REPORT_PATH` and `ADW_APPLICATION_URL`; both are shut down and deleted afterwards, whatever the outcome, and the run log names the devices, the boot time of each and their removal. `avdmanager`, `emulator`, `adb` and `xcrun simctl` must be on the host's `PATH`. Each device's boot is tried up to three times: what a failed attempt created is removed before the next, and the emulator gets a free console port on each attempt. A missing host tool is not tried again. A device that still does not boot, or a missing tool, parks the workflow as `human_gated` with the `device_boot_failed` park comment, which names the platform (and the tool) and quotes the output; `## Retry` re-runs the scenario phase, and `## Continue` waives nothing. The baseline gate's re-run of a failing `@regression` scenario on the base branch gets devices the same way (`adws/phases/preExistingRegressionGate.ts`): an emulator and a simulator are created for the re-run from the same sections and removed after it, and the run gets the same three variables beside `ADW_PROOF_DIR` and `ADW_JUNIT_REPORT_PATH`; a device that does not boot there parks the workflow the same way, as `device_boot_failed`, and a scenario already re-run in an earlier attempt is answered from memory and needs no device. A `web` repository runs its Gherkin on ADW's own Playwright project: `features/` holds a self-contained Node project (`@playwright/test` and `playwright-bdd`) whose `playwright.config.ts` ADW owns and every upgrade overwrites from `templates/playwright/`; a `cli` repository keeps the runner `.adw/scenarios.md` names, and so does a `mobile:kotlincm` repository (cucumber-jvm with Kotlin step definitions).
-- **BDD/scenario-driven validation** — discovers `.feature` files tagged `@adw-{issueNumber}`, generates step definitions, and reconciles plan vs. scenario coverage via `validationAgent`, `alignmentPhase`, and `resolutionAgent`.
-- **Gherkin freeze and scenario fidelity gate** — `gherkinFreeze.ts` snapshots all `.feature` files before the scenario-fix loop; `resolveFreezeGuard.ts` rejects any fix-loop edit that modifies a `.feature` file; on first green, `scenarioFidelityAgent.ts` re-validates the frozen scenarios against the issue body to confirm implementation matches intent. Resolve verdict (`resolveVerdict.ts`) computes `pass`/`retry`/`hard-fail` across target-tag and regression results.
-- **Multi-agent passive review with blocking gate** — the reviewer runs nothing and is reached only once the static checks, unit tests and scenarios are green. It judges what a machine cannot: whether the diff does what the issue asks, no more and no less; whether the per-issue scenarios test the issue independently of the implementation; the per-issue images of a `web` repository, which it opens, or their absence; the coding guidelines; and the guidance section for the repository's application type. A suppression comment or a weakened check configuration in the diff is a blocker. It classifies findings as Blockers (auto-patched by `patchAgent` for general failures or `refactorAgent` for coding-guideline violations, via `reviewPatchHelpers`) or Tech Debt (logged only); when the review-retry loop exhausts with unresolved Blockers the orchestrator writes `review_failed` (a human-gated stage, like `merge_blocked`) and skips PR creation — recoverable only via `## Retry` after pushing a fix.
-- **A dev server that will not start on the issue branch is a failed review** — the scenario phase starts only the dev server the repository declares (`readDeclaredDevServer`, `adws/phases/declaredDevServer.ts`), the one the baseline starts. When it does not start after the lifecycle's retries, no scenario runs and the failed start (`DevServerStart`, `adws/core/devServerFailure.ts`) goes to the review loop (`runReviewRetryLoop`, `adws/phases/reviewRetryLoop.ts`, the one owner of the review attempt counter): the builder gets a blocker that carries the server's output through the review patch loop, and each failed start uses one review attempt, up to `review_failed`. A start that follows a failed start resets the failed-review count to zero; a server that starts every time never does. The baseline still parks: a base-branch start failure is `base_server_down`, not a failed review.
-- **HITL-gated auto-merge** — every cron tick re-evaluates `(no hitl label) OR (PR approved)`; merge is deferred while the gate is closed, and `## Cancel` is the scorched-earth manual override.
-- **Scenarios re-run on the branch merged with the base branch** — before `adwMerge` asks the forge to merge, it brings `origin/<base>` into a branch that does not hold its tip (a clean merge, or `/resolve_conflict` when the local merge check finds conflicts), pushes the merge, installs what the merged-in commits may have added, and re-runs `@regression` and `@adw-{issue}` through the scenario test phase (`adws/phases/postMergeScenarioRerun.ts`). The pull request is merged only when both are green and the base has not moved on during the run; a base that moved is brought in and tested again. A red re-run starts no fix loop: the workflow is parked as `human_gated` with `parkReason: post_merge_bdd_red`, and the park comment lists the merged-in commits (as `git log --oneline` prints them), the files that conflicted and each failing scenario with its error. `## Retry` resumes the same adwId in place: the resumed run skips plan, build and PR creation, re-runs the scenario fix loop and the review, and ends at `awaiting_merge`, where `adwMerge` re-runs the suites if the base moved again. `## Continue` waives nothing for this park.
-- **Retry and Cancel directives** — `## Retry` resets a `merge_blocked` workflow to `awaiting_merge`, or a `human_gated`/`review_failed`/`worktree_lost` workflow to `phase_timeout` (all state-only, no worktree teardown); on a `paused` workflow it also respawns: drops the workflow's pause-queue entry first, spawns the orchestrator `resolveResumeSpawn` resolves from top-level state with the handling process's own `--target-repo`, and posts the resumed comment — a no-op for `paused_auth` (owned by the auth queue scanner) and for every running stage (never duplicate a live orchestrator). `## Continue` on a base-branch park (`baseline_red`, `base_server_down`, `pre_existing_regression`) records a waiver and re-arms the workflow (`adws/triggers/continueHandler.ts`), so that run fixes the pre-existing failures too. `## Cancel` kills the orchestrator, removes the worktree, and re-queues the issue.
-- **GitContext repo-context authority, forge-neutral, now a library import** — since issue #840, `GitContext` and the forge-neutral `exec()` executor it exposes (one spawn site, one env merge, one cwd resolution, one ENOENT-rewrap) are no longer owned in-tree: ADW imports them from `@paysdoc/devplatform/git`, and the GitHub forge adapter (`GhRepoApi`, `ghIssueApi`/`ghPrApi`/repo-label-secret-board ops, `ghCommandRunner.ts`) from `@paysdoc/devplatform/providers`. `adws/core/launchGitContext.ts` is ADW's sole wiring layer over the library: it constructs the one `GitContext` at each process's launch boundary with mandatory owner/repo/token/gitIdentity fields (no optional cwd fallback), and the library resolves the correct base path in its constructor (self-host → framework root; target → target-repos workspace) and applies auth per spawned-command environment rather than by mutating a process-global, eliminating the ~13-episode wrong-repo and GH_TOKEN-bleed class of bugs that motivated the original design. Git commands and workspace-scoped operations spawn under that base path; repo-independent `gh` operations (issue/PR/label/board/secret — identity travels in the argv) spawn under the injected framework repo root instead, so directive handling like `## Cancel`/`## Retry` works on a host that has never cloned the target repo's workspace (issue #775). A git spawn into a workspace that was never cloned (or a worktree that vanished) fails with an actionable error naming the missing path and the repository, instead of the cryptic `ENOENT` on the spawned program (`spawnSync /bin/sh ENOENT` before devplatform 2.0.0, `spawnSync git ENOENT` since) (issue #777). Since `@paysdoc/devplatform` 2.0.0 every git/gh command is an argv array spawned without a shell, so an issue title or commit message carrying quotes, backticks or `$(...)` reaches the program as one verbatim argument (issue #1029). GitContext's own 35-method `gh` surface (fetchIssue/commentOnIssue/listOpenIssues/createPR/moveIssueToStatus/…) was deleted well before the library extraction; every caller reaches those operations through the library's `GhRepoApi`. Since #844, ADW's own callers (the workflow issue record, the HITL board notifier, the health-check probes) reach issue/PR reads through the `IssueTracker`/`CodeHost` ports instead of `ghRepoApi` directly — only the GitHub adapter inside the library still constructs a `GhRepoApi`.
-- **CI-enforced git/gh guardrail** — `checkGitGhGuard.ts` (`bun run lint:git-guard`, wired into `.github/workflows/git-cli-guard.yml`) scans every `.ts`/`.tsx` source file for three independent violation classes: a direct `git`/`gh` shell-out (`git-gh-shellout`) — since issue #840 moved the git core and the GitHub forge adapter into `@paysdoc/devplatform`, `EXEMPT_PACKAGES` is deliberately **empty** and nothing may ever be added back to it, since no in-repo package is permitted to shell out to git or gh at all; a `gitContextForRepo(…)` or `forgeProviders({ identity })` construction fed cwd-derived identity instead of a threaded launch-boundary context (`cwd-derived-identity`, #769; `CONTEXT_CONSTRUCTOR_NAMES` since #823); or ad-hoc construction of a forge provider, the RepoContext factory, or a GitContext factory outside a file-scoped allowlist (`unsanctioned-construction`, #795) — the allowlist is exactly one PERMANENT entry, `adws/core/launchGitContext.ts` (the library's own `forgeProviders.ts` assembly module lives outside this repo since #840 and is no longer a second site to sanction), and nothing may ever be added to it, with a self-cleaning ratchet failing the build if a stale transitional entry is ever left behind. The extraction-readiness rule (`extractionRule.ts`) was retired along with the `adws/gitContext`/`adws/providers` packages it guarded. The three remaining rules live across `adws/checkGitGhGuard.ts` and the `adws/guard/` package (`violationTypes.ts`, `identityRule.ts`, `constructionRule.ts`).
-- **JSONL schema conformance checking** — `adws/jsonl/` (`schemaProbe.ts`, `conformanceCheck.ts`, `fixtureUpdater.ts`, plus the pure helpers in `schemaFields.ts`/`schemaMerge.ts`) probes the real Claude CLI's streamed JSONL envelope shape, persists it to `adws/jsonl/schema.json` keyed by `type` or `type/subtype`, and validates recorded test fixtures (`adws/jsonl/fixtures/` and the regression stub's `test/fixtures/jsonl/envelopes/`) against both that schema and ADW's own `claudeStreamParser.ts` parsers (`bun run jsonl:probe` / `jsonl:probe:check` / `jsonl:check` / `jsonl:update`), failing the build on drift so a CLI output-format change is caught before it silently breaks stream parsing. Probe-owned entries (`system/init`, `assistant`, `result/success`) are reconciled from a live one-turn probe; capture-owned entries (`rate_limit_event`, `system/api_retry`, `result/error_during_execution`) come from real captures and are hand-curated. `.github/workflows/envelope-conformance.yml` runs `jsonl:check` and the live `jsonl:probe:check` on every pull request against a pinned Claude CLI version; the live check authenticates with the `ANTHROPIC_API_KEY` secret, and a missing secret fails the run.
-- **Docs-index health gate and sweep** — `checkLivingDocsIndex.ts` (`bun run lint:docs-index`, wired into `.github/workflows/git-cli-guard.yml`) is a credential-free CI gate over `.adw/conditional_docs.md`: a filesystem walk (no `GitContext`, no forge access) feeds `adws/core/docsIndexHealth.ts`'s pure checks, failing the build on a dangling entry, an orphaned doc, an overlapping `Owns:` glob, a module doc whose `## Decisions` section disagrees with its entry's `Decisions:` block or names a record missing from `docs/adr/`, or an entry count outside its band, and warning (non-fatally) on a dead glob. The same health module backs a daily cron sweep (`adws/triggers/docsIndexSweep.ts`) that auto-repairs dangling entries and dead globs through a merged `chore/docs-index-sweep` pull request — never a direct commit — and reconciles overlap/orphan/decisions/count violations into at most one open `hitl`-labelled issue, refreshed only when the violation set changes; both the gate and the sweep act only on the launch-boundary repo. This backstops the write-time `/document` convergence path, whose blind spot (no notion of a "dangling entry", touches only the current change's area) let a 2026-06-19 migration silently regress to 217 dangling entries within 48 hours and stay broken for two months.
-- **Branch-name guard** — `checkBranchNames.ts` (`bun run lint:branch-names`, wired into `.github/workflows/git-cli-guard.yml`) fails when non-test code or markdown under `adws/`, or a slash command under `.claude/commands/`, writes `main`, `master`, `dev` or `develop` down as a branch to act on. That covers a literal name, an `origin/<name>` or `refs/heads/<name>` ref, a backticked name, a "<name> branch" phrase, or the words `master`/`develop`. Code resolves the base branch from the code host at run time (ADR-0019), and `.github/dependabot.yml` is the one file allowed to name it.
-- **Model-literal guard** — `checkModelLiterals.ts` (`bun run lint:model-literals`) fails when a call site under `adws/` or `scripts/` names a model literally instead of routing through `core/modelRouting.ts`, keeping model/effort choice in one place.
-- **Target-repo agent guardrails injection** — every target-repo `claude` spawn gets a `--settings` injection. `resolveGuardrailsDecision` (`guardrailsGate.ts`) withholds it only for the `ADW_TARGET_GUARDRAILS=off` kill switch, a self-host run, or a failed memoized startup probe (`scripts/guardrails-probe.ts`) that fails OPEN (no injection + one Slack alert) rather than blocking; there is no per-repository switch. The injected payload (`guardrailsPayload.ts`) combines the `templates/claude-settings-starter.json` deny list with all five framework hooks re-registered at absolute paths and an absolute per-adwId `CLAUDE_HOOKS_LOG_DIR`, so hook logs never leak into the target worktree.
-- **Worktree-only plans** — worktree setup (`ignoreSpecsInWorktree`, `adws/phases/worktreeSetup.ts`) appends `specs/` to the tracked `.gitignore` of each worktree it creates, so a plan stays in the worktree that wrote it, where the later phases read it by path, and no commit carries it. The plan phase commits nothing. A resumed workflow that finds its plan gone with a removed worktree is parked as `worktree_lost` (`adws/phases/lostPlanGate.ts`) by the plan, plan-validation or build phase, whichever reaches the plan first, instead of planning again: the park comment names the worktree and the plan, `## Retry` re-runs the workflow and parks it again while the plan is still missing, and `## Cancel` starts the issue over with a new plan. A fresh run is unchanged.
-- **Stateless pipeline agents** — every `claude` process ADW starts runs under one shared launch environment, `buildClaudeLaunchEnv()` (`adws/core/environment.ts`): the allowlisted variables, then the caller's overlay, then `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, so no caller can turn memory back on. That covers the pipeline agents, the rate-limit, JSONL-schema and guardrails probes, both `claude auth status` checks and the health check's `claude --version`. No such process ever loads the operator's Claude Code auto-memory (`~/.claude/projects/<key>/memory/`). Worktrees resolve to the same project key as the checkout, so without this an interactive-session memory note is read by the planner as an instruction (issue #797 incident: the plan agent re-ran `/install` on top of its injected install preamble and timed out at ~600k context tokens). Auto-memory stays available to interactive sessions.
-- **Multi-provider abstraction** — pluggable `IssueTracker` and `CodeHost` interfaces (`RepoContext`) covering labels, issue creation/body edit, open-issue search, PR-by-branch, approval, merge, repo secrets, issue-title reads, authenticated-user reads, and an approval-capability probe, with GitHub, GitLab, and Jira issue trackers and GitHub/GitLab code hosts (GitLab/Jira satisfy the newer methods with named refusal stubs, not new capabilities). Orchestrators and phases (#796) receive their provider instances from the process's launch boundary rather than constructing them — no call site addresses a repository other than the one the process was launched for. Providers are assembled by `@paysdoc/devplatform/providers`'s `forgeProviders()` — the library's one public entry point, refusing an unknown forge name or a mismatched `gitContext` by name before constructing anything — called from `adws/core/launchGitContext.ts`'s `buildLaunchBoundary`, ADW's only production caller. Since issue #840, `adws/providers/` and `adws/gitContext/` no longer exist in this repo at all: the port/domain model, the forge adapters, and the git core they used to hold now live in `@paysdoc/devplatform` (three entry points — `@paysdoc/devplatform` for ports/domain model, `@paysdoc/devplatform/providers` for `forgeProviders()`/adapters, `@paysdoc/devplatform/git` for `GitContext`). `adws/github/` was already gone before that, deleted in #823 along with `adws/providers/repoContext.ts`, the last in-tree file that constructed a `GitContext` outside the launch boundary. The ADW-application helpers that used to sit atop the old free-function layer (workflow-comment formatters, `proofCommentFormatter`, `hitlBoardNotifier`, `prCommentDetector`, `linkedPrDetector`, `issueLinkMarker`, ADW label provisioning) live in `adws/forge/`; ADW's own environment-to-config wiring for the forge adapters lives in `adws/core/forgeWiring.ts`.
-- **Project board automation** — `BoardManager` provider drives GitHub Projects V2 column transitions as a workflow progresses.
-- **Two automation triggers** — `trigger_cron.ts` polls every 20 s; `trigger_webhook.ts` receives HMAC-signed GitHub webhooks for instant pickup, with optional Cloudflare tunnel lifecycle.
-- **Per-event webhook crash isolation** — `trigger_webhook.ts` wraps each event's dispatch in a try/catch around `dispatchWebhookEvent()`; a synchronous throw is contained (`webhookEventBoundary.ts`) rather than crashing the process, answers HTTP 500 only if headers are unsent, and reports failures via a no-throw, best-effort Slack alert (`reportWebhookEventFailure`) so one bad event can't take the trigger down.
-- **Single-host coordination** — per-issue `spawnGate`, PID + start-time liveness checks, heartbeat ticker, `stageClassifier` six-class taxonomy (active/awaiting_merge/retriable/resumable/terminal/human_gated) for recovery routing, and `worktreeReset`-driven takeover; for abandoned and `phase_timeout` workflows the `worktreeReuseGate` probes Class-A git-operability signals (`WorktreeProbe`) and resumes in-place when healthy, resetting only on fault.
-- **Resilience primitives** — a per-repo-owned pause queue for rate-limit/billing pause and resume (`pauseQueueDecider.ts` compares each entry's persisted `--target-repo` against the scanning cron's own launch identity — self-host crons own only entries recording no target repo — so a probe result from one cron's tick can never strike, refresh, resume, or evict an entry paused by a different repo's cron; `pauseQueueResume.ts` removes an entry from the queue before spawning its resumed orchestrator and re-appends it with an extra strike only if the spawn itself fails), auth gate for auth-failure detection with `paused_auth` state and Slack alerting, auth queue scanner for automatic resume after auth restoration, hung-orchestrator detector, dev server janitor (`devServerJanitor.ts`, only treats a `TARGET_REPOS_DIR` entry as ADW-managed when it carries both a `.git` entry and the `.adw` marker directory written by `adw_init`, since the directory may be a general projects folder shared with non-ADW repos; a discovery failure for one repo is caught and logged rather than aborting the rest of the pass — #812), per-issue scenario sweep cron (14-day retention, promotion-tag-aware — a file carrying a live `@promotion-suggested-<date>` tag is exempted from deletion until the tag is declined or approved), `remoteReconcile` to derive workflow stage from remote GitHub artifacts, and a state-novelty progress gate (`progressGate.ts`) that aborts a build early when repeated git-tree-hash comparisons show no new commits (no_progress) or the checkpoint backstop is exhausted.
-- **In-process rate-limit wait plan** — `rateLimitWaitPolicy.ts`'s pure `decideRateLimitWait` lets `phaseRunner.ts`'s `runPhase`/`runPhasesParallel` ride out a `five_hour` `RateLimitError` with a known reset time by sleeping in-process (`sleepUntil`, sliced under `MAX_SLEEP_SLICE_MS` so a suspended host or clock jump is noticed and no timer nears Node's `setTimeout` limit) and retrying the phase, instead of always exiting to the pause queue; any other rate-limit type, or a missing/stale reset time, still falls through to `handleRateLimitPause`. Each wait posts a progress comment via `formatRateLimitWaitComment` before sleeping.
-- **Cost tracking** — per-phase, per-model `PhaseCostRecord` with multi-currency reporting, divergence detection vs. CLI-reported cost, and persistence to a Cloudflare D1-backed Cost API.
-- **LLM-based dependency extraction** — `dependencyExtractionAgent` reads issues to surface cross-issue dependencies before spawning.
-- **Documentation generation** — `documentAgent` writes feature docs to `app_docs/`; the SDLC pipeline includes review screenshots.
-- **Scenario promotion sweep** — `adws/triggers/promotionSweep.ts`, cron-dispatched via `runPromotionSweepTick` on the `PROMOTION_SWEEP_INTERVAL_CYCLES` cadence (also invocable by hand), lists tracked `features/per-issue/feature-{N}.feature` files, scores each with a deterministic vocabulary-registry scorer and auto-ramping threshold (`adws/promotion/`, no LLM), reconciles against open `regression-promotion` issues via a `Promotes: feature-N` back-link (`promotionReconcileLink.ts`), and asks the pure `promotionSweepDecider` for one action (`originate | leave | done | decline | redrive | withdraw`). On `originate` it stamps `@promotion-suggested-<date>` on the file (one commit scoped to that single path, never `git add -A`) on a dedicated `chore/promotion-sweep` branch and lands it through an immediately-merged PR — never a direct push — then, only once that PR has merged, files exactly one issue with precise `git mv` + vocabulary-registration instructions (`promotionIssueBody.ts`). The issue's `adw:feature` label routes it through the SDLC pipeline, which carries out the relocation, and its `hitl` label holds the resulting PR until a human approves it. The auto-ramping threshold counts closed promotion issues whose PR merged in the last 90 days. Both the promotion sweep and the per-issue scenario sweep act on the repo of the cron's own launch-boundary `GitContext` — never a cwd-derived fallback — and skip (rather than misfire) when no launch context is available.
-- **Rot/reuse advisory PR comment** — on a `regression-promotion` PR, `executePromotionRotAdvisory` (`adws/phases/reviewPhase.ts`) runs the `promote-regression-vocabulary` skill's per-phrase reuse/rot analysis over the promoted scenario (`adws/agents/rotAnalysisAgent.ts`) and posts a single advisory, non-blocking PR comment; any failure degrades to a warning and never gates the merge.
-- **Framework self-upgrade with pre-worktree hash gate** — `upgradeGate.ts` runs inside `initializeWorkflow()` **before** worktree setup on every workflow start: it reads the target repo's `.adw-version` from `origin/<default>:.adw-version` (the authoritative remote, immune to stale reused worktrees) and compares it against the framework's current content hash. On mismatch, atomically elects a winner/loser via `upgradeClaim`. The winner creates a `#UPG` tracking issue and spawns `adwUpgrade.tsx` to regenerate `.adw/`; losers park without ever creating a feature worktree, registering a `## Blocked by` dependency on the upgrade issue and moving to Todo. Both re-queue after the upgrade PR merges. On hash match, the gate is transparent and workflow proceeds to normal worktree setup.
-- **Redrivable, bounded upgrade recovery** — `upgradeRedrive.ts` runs as an independent cron pass that re-spawns `adwUpgrade.tsx` for `#UPG` tracking issues stranded by a claim-then-fail (the claim branch is never released, and `#UPG` issues are invisible to the normal candidate loop since `adw:upgrade` isn't an ADW classification label). A pure eligibility predicate (`decideUpgradeRedrive`) mirrors `adwUpgrade`'s own entry gate, idempotency guard, and spawn lock as a cheap pre-filter; bounding reuses the existing `MAX_FAILURES` cap so a redrive loop terminates once `adw:blocked` escalates.
-- **Novelty progress gate in build phase** — `progressGate.ts` evaluates each build continuation checkpoint against the set of previously seen git tree hashes; a checkpoint that returns to a prior state triggers `abort: no_progress` and a hard backstop (`MAX_PROGRESS_CHECKPOINTS`) stops runaway loops that make commits but cycle between states. A build agent that is stopped by the token limit or a compaction after printing the `BUILD_COMPLETE` line (the continuation prompt's completion check) ends the build phase through the gate's `complete` decision instead of being restarted, so edits made after completion never count as progress.
-- **Behavioural equivalence step in plans** — when an issue ports, rewrites, migrates, re-bundles or restructures existing code whose behaviour must stay the same, `/feature`, `/bug` and `/chore` (`## Behavioural Equivalence`) require the plan to keep a copy of the old implementation the tests can run, compare old and new on the same inputs (odd inputs such as `null`/`undefined` options, empty collections and boundary values included) and list that comparison under `## Validation Commands`, so the build's completion check depends on it. A byte-for-byte check of a build artefact against the build's own output, or the existing tests still passing, does not count; a plan that cannot compare, or whose issue is meant to change behaviour, says why in `## Notes`. Target repositories get the commands through worktree setup's copy of `.claude/commands/` (`copyClaudeAssetsToWorktree`), not through an upgrade.
-- **Observability-surfaces drafting** — `adw_init` classifies a target repo's stack (browser-test-equipped, CLI-only, or fallback) and LLM-drafts the `## Observability Surfaces (Examples)` block in `features/regression/vocabulary.md`, seeding the promotion scorer with repo-specific surface types rather than leaving a blank placeholder.
-- **Supply-chain audit integration** — `adw_init` runs `depaudit setup` in target repos and propagates `SOCKET_API_TOKEN` / `SLACK_WEBHOOK_URL` to GitHub Actions secrets.
-- **Screenshot upload pipeline** — Cloudflare R2 bucket manager + `screenshot-router` Worker for hosting review screenshots under `screenshots.paysdoc.nl`.
-- **Worktree isolation** — every workflow runs in its own git worktree (`.worktrees/{branch}/`) so multiple issues can be processed concurrently without interference.
-- **Adaptable target repos** — `.adw/` config (`commands.md`, `project.md`, `providers.md`, `scenarios.md`, `conditional_docs.md` and `coding_guidelines.md`) lets a target repo configure package manager, test/lint/dev commands and scenario layout.
-- **DDD ubiquitous language** — domain terms (Workflow, Phase, Stage, Orchestrator, Worktree, Spawn Lock, Takeover, etc.) are formalized in `UBIQUITOUS_LANGUAGE.md` and used consistently across code, docs, and agent prompts.
-- **Operator health check** — `adws/healthCheck.tsx` validates required environment variables, git repository configuration, and Claude Code CLI functionality, returning a structured `HealthCheckResult`.
-- **Issue comment reset** — `adws/adwClearComments.tsx` deletes all comments on a GitHub issue, for recovering an issue whose workflow state has gone wrong.
-- **Comment-discipline guideline and guard** — `.adw/coding_guidelines.md`'s **Comments** entry restricts comments to invariants, ordering constraints, and non-obvious rationale (no restated lines, section banners, issue-number citations, or name-echoing JSDoc); `adws/checkCommentOnly.ts` (`bun run lint:comment-only [--base <ref>] <files...>`) proves a batch of `.ts`/`.tsx`/`.feature` files differs from a base ref only in comments/JSDoc/whitespace via TypeScript-parser and Gherkin-DocString-aware token comparison, backing comment de-bloat sweep batches rather than running as a permanent CI gate.
+- **SDLC orchestrators** — `adwSdlc` runs baseline → install → plan ∥ scenarios → plan/scenario alignment → build → unit tests → scenario fix loop → review → document → PR → proof publish for one issue, handing merge to `adwMerge`; `adwPlanBuild*`, `adwChore`, `adwPatch` and the single-phase scripts (`adwPlan`, `adwBuild`, `adwTest`, `adwPrReview`, `adwDocument`) compose subsets.
+- **Issue classification and routing** — an LLM classifies each issue as `/chore`, `/bug`, `/feature` or `/pr_review` and routes it to the matching orchestrator; `adw:*` labels override the classifier.
+- **Cron and webhook triggers** — `trigger_cron.ts` polls every 20 s and `trigger_webhook.ts` takes HMAC-signed GitHub webhooks (optional Cloudflare tunnel), each event isolated so one failure cannot crash the trigger.
+- **Dependency-aware scheduling** — an LLM extracts `blocked by` dependencies, deferred issues are unblocked when their blocker closes, and a per-repo concurrency cap and region-overlap check limit parallel work.
+- **Plan-then-build pipeline** — plans live only in the issue's worktree; the build agent works through them with a novelty progress gate that stops builds that loop or make no progress.
+- **BDD scenario validation** — per-issue `@adw-{N}` scenarios are written alongside the plan, one per acceptance criterion observable at a declared Real Boundary and none, with the reason stated, when the issue has no such behaviour; they are aligned with the plan, driven red-to-green by the build agent (which writes the step definitions), then frozen during the scenario fix loop and re-checked against the issue for fidelity; a boundary-tag gate fails any scenario whose `@boundary-<name>` tag is missing or names no Real Boundary declared in `.adw/scenarios.md`.
+- **Machine gates before review** — type checks, lint, build, unit tests and `@regression`/per-issue scenarios must pass first; fix loops reject suppression comments and weakened check configuration.
+- **Baseline gate** — the base branch is checked and its dev server started first; a red base or a pre-existing regression parks the workflow instead of handing it to the fix agent.
+- **Application-type-driven evidence** — `cli`, `web` (ADW-owned Playwright project) or `mobile:kotlincm` (per-workflow Android emulator and iOS simulator) decides how scenarios run and what proof is collected.
+- **Passive review with auto-patching** — the reviewer judges scope, scenario fidelity, proof images and coding guidelines; blockers are auto-patched (`patchAgent`/`refactorAgent`) up to a retry cap, then the workflow ends as `review_failed`.
+- **Chore fast-path diff gate** — `adwChore` lets Haiku classify the diff as `safe` (auto-merge) or `regression_possible` (full review).
+- **HITL-gated auto-merge** — `adwMerge` merges when `(no hitl label) OR (PR approved)`, after merging the base branch in (resolving conflicts) and re-running the scenarios on the result.
+- **Operator directives** — `## Retry`, `## Continue` (waive a base-branch park) and `## Cancel` (scorched-earth reset) comments steer parked, failed or stuck workflows.
+- **Documentation generation** — `documentAgent` writes feature docs to `app_docs/`; a CI gate and a daily sweep keep the `.adw/conditional_docs.md` index healthy.
+- **Scenario lifecycle sweep** — per-issue scenarios are removed 14 days after merge behind a static-check gate, from the per-issue and step-definition directories `.adw/scenarios.md` names; a step-definition file a remaining scenario still uses is kept, and for cucumber-js, cucumber-jvm and playwright-bdd the sweep files one `adw:chore` issue listing the step definitions that no feature file uses; for cucumber-jvm and playwright-bdd, the definitions a sweep's own removal leaves unused are listed by the next sweep.
+- **Scenario proof on the PR** — scenario results and their screenshots go into a `scenario_proof.md` for the reviewer, and a JUnit summary with inline images is posted as a PR comment.
+- **Scenario promotion by nomination** — the scenario agent may tag one new scenario per issue `@nominated`, and once a week the cron gathers a repository's Nominations of merged issues into one Promotion Proposal, with an analysis and a checkbox per candidate, for the owner to decide by closing it; the cron then files one `adw:chore` implementation issue for the candidates ticked when it was closed as completed, which merges without a second human gate, and declines the others; promotion into `features/regression/` stays a human decision.
+- **Regression Suite audit** — `bunx tsx adws/adwRegressionAudit.tsx [--target-repo owner/repo]` files one `adw:none` audit issue that lists every regression scenario with its execution level, its covering unit test and a keep-or-remove recommendation, the scenarios to keep ticked in advance; closing it as completed makes the cron file one `adw:chore` removal issue, which also deletes the step definitions left unused and prunes the vocabulary, and closing it as not planned, or leaving it open, changes nothing.
+- **Multi-provider support** — `IssueTracker`/`CodeHost` ports from `@paysdoc/devplatform` back GitHub, GitLab and Jira issue trackers and GitHub/GitLab code hosts, plus GitHub Projects V2 board automation.
+- **Resilience primitives** — worktree isolation, per-issue spawn locks, PID liveness and heartbeats, takeover with worktree reuse probing, hung-orchestrator detection, dev-server and device janitors, and remote stage reconciliation.
+- **Rate-limit and auth recovery** — in-process waits for known reset times, a per-repo pause queue with automatic resume, and a `paused_auth` queue with Slack alerts.
+- **Cost tracking and reporting** — per-phase, per-model token costs with multi-currency output, CLI-cost divergence detection and persistence to a Cloudflare D1 Cost API.
+- **Framework self-upgrade** — a hash gate detects a stale `.adw/` in a target repo and regenerates it through an `adwUpgrade` PR, with bounded redrive of failed upgrades.
+- **Target-repo bootstrap and guardrails** — `/adw_init` writes `.adw/` config, runs `depaudit` supply-chain setup and propagates secrets; every target-repo agent runs with an injected deny list and hooks and with auto-memory disabled.
+- **CI guards** — lint scripts block direct `git`/`gh` shell-outs, hard-coded branch names and model literals; a JSONL conformance check catches Claude CLI stream-format drift.
+- **Screenshot hosting** — review and proof screenshots are uploaded to Cloudflare R2 and served through the `screenshot-router` Worker.
+- **Operator tooling** — `healthCheck.tsx` validates environment, git and Claude CLI, and `adwClearComments.tsx` resets an issue's comments.
 
 *Built solo over roughly two months as a way to think seriously about how AI-assisted software systems should be designed, governed, and verified. Self-hosting from week one. The decisions and failure modes below are the substance of what I learned.*
 
@@ -75,7 +54,7 @@ These are the load-bearing choices. Each one was validated by an incident or a r
 
 **Stateless auto-merge gate.** The rule is `gate_open = (no hitl on issue) OR (PR is approved)`, re-evaluated on every cron tick rather than cached from workflow start. Human gating becomes a real-time decision: add `hitl` before the PR opens to defer merge, remove it later to re-enable. Any cached state was a source of "why didn't it merge?" support load; the stateless rule is trivially auditable.
 
-**BDD scenarios as the plan/implementation contract.** Scenarios are not just tests — they are the validation surface that catches plan-implementation drift. `validationAgent` and `resolutionAgent` enforce alignment with the issue body. Per-issue scenarios (run only by their own workflow's test phase, by `@adw-{N}` tag) were split from regression scenarios (the standing suite) because mixing them caused the runner to fail on draft scenarios and produced ambiguous "is this regression?" decisions.
+**BDD scenarios as the plan/implementation contract.** Scenarios are not just tests — they are the validation surface that catches plan-implementation drift. `alignmentAgent` reconciles the plan with the issue's scenarios in a single pass, with the issue body as the arbiter, and records what it cannot reconcile as warnings instead of halting; `validationAgent` and `resolutionAgent` (Plan Validation) are no longer run by any orchestrator. Per-issue scenarios (run only by their own workflow's test phase, by `@adw-{N}` tag) were split from regression scenarios (the standing suite) because mixing them caused the runner to fail on draft scenarios and produced ambiguous "is this regression?" decisions.
 
 **LLM diff gate for chores.** Chores skip review and document by default but only auto-merge if Haiku classifies the diff as `safe`. `regression_possible` falls through to the full review path; classifier failure defaults to `regression_possible` (fail-safe). Chore volume is high and full review on every CSS tweak is wasteful, but unguarded auto-merge once produced a regression that triggered this design.
 
@@ -260,7 +239,9 @@ During init, `adw_init` runs `depaudit setup` in the target repo worktree (requi
 
 `adw_init` detects the application type (`cli` or `web`) and writes `## Application Type` to `.adw/project.md`. `mobile:kotlincm` is set by hand only: `adw_init` never detects it, and preserves it. When it cannot decide, it leaves the section out, and ADW parks the repository's issues until the section is added by hand or `adw_init` is re-run. A value set by hand survives regeneration.
 
-When the type is `mobile:kotlincm`, `adw_init` then writes the descriptors the repository's own `:scenarios` Gradle module needs, even before the repository has a manifest: a Gradle unit-test command (every module's `test` task except `:scenarios:test`, its JUnit reports gathered into `$ADW_UNIT_TEST_REPORT_PATH`) and a Gradle build command (`./gradlew build -x test`, which passes with a note while the repository has no Gradle build yet, so that the bootstrap issue's baseline is green), `N/A` for the dev server, `cucumber-jvm` with Kotlin step definitions under `scenarios/src/test/kotlin`, run-by-tag and regression commands for `:scenarios` with a cucumber tag filter, the four device-source sections of `.adw/project.md` (`## Android System Image`, `## Android Device Profile`, `## iOS Device Type`, `## iOS Runtime`: defaults when absent, kept when set) and a `## Scenario Run Contract` in `.adw/scenarios.md` (the device variables, the JUnit attachment lines and the `android/` and `ios/` screenshot directories). For this type a `## Run Tests` that holds only `N/A` is replaced; any other existing command is kept.
+`adw_init` also writes the repository's Real Boundaries under `## Real Boundaries` in `.adw/scenarios.md`, from the application type: a `cli` repository gets `cli`, `http` or `package` for each of a command-line tool, an HTTP service and a library that it is; a `web` repository gets `browser`, and `http` too when it serves an HTTP API besides its pages; a `mobile:kotlincm` repository gets `app`. A list the repository already has is kept as it is, so that an upgrade never resets it, and when the type is undecided the section is left out for the scenario agent to create. `adw_init` copies `templates/vocabulary.md.template` to `features/regression/vocabulary.md` only when the repository has no registry yet; the template describes execution at a Real Boundary, lists no in-process execution pattern and states that the vocabulary binds the Regression Suite only.
+
+When the type is `mobile:kotlincm`, `adw_init` then writes the descriptors the repository's own `:scenarios` Gradle module needs, even before the repository has a manifest: a Gradle unit-test command (every module's `test` task except `:scenarios:test`, its JUnit reports gathered into `$ADW_UNIT_TEST_REPORT_PATH`) and a Gradle build command (`./gradlew build -x test`, which passes with a note while the repository has no Gradle build yet, so that the bootstrap issue's baseline is green), `N/A` for the dev server, `cucumber-jvm` with Kotlin step definitions under `scenarios/src/test/kotlin`, run-by-tag and regression commands for `:scenarios` with a cucumber tag filter, the four device-source sections of `.adw/project.md` (`## Android System Image`, `## Android Device Profile`, `## iOS Device Type`, `## iOS Runtime`: defaults when absent, kept when set) and a `## Scenario Run Contract` in `.adw/scenarios.md` (the device variables, the `cucumber.*` system properties the `:scenarios` test task passes on to cucumber-jvm, among them the dry-run properties of the Per-Issue Sweep, the JUnit attachment lines and the `android/` and `ios/` screenshot directories). For this type a `## Run Tests` that holds only `N/A` is replaced; any other existing command is kept.
 
 For a `web` repository, `adw_init` also installs ADW's Playwright project in `features/`, even when the application is not a Node application: `features/playwright.config.ts` from `templates/playwright/`, `features/package.json` (created only when absent), `features/.gitignore` (which keeps `node_modules/` and the generated tests out of git), `npm install` and the browser install. The configuration is byte-identical in every `web` repository and reads the repository's values only from `ADW_APPLICATION_URL`, `ADW_PROOF_DIR` and `ADW_JUNIT_REPORT_PATH`; every upgrade overwrites it, and the upgrade installs the project itself after the `/adw_init` agent, so the regen commit carries `features/package-lock.json`. An existing e2e setup elsewhere in the repository (its own Playwright, Cypress or Cucumber configuration, tests and dependencies) is left as it is, and ADW does not use it. ADW no longer reads `.adw/review_proof.md`, so a repository that still has one can delete it.
 
@@ -333,29 +314,38 @@ ADW uses BDD scenarios for validation (see `.adw/scenarios.md`).
 | Directory | Purpose |
 |---|---|
 | `features/regression/` | Promoted regression suite — run by the `@regression` tag. |
-| `features/per-issue/` | Per-issue scenarios — run only by their own workflow's test phase (by `@adw-{N}` tag), never as part of the regression run; retained for 14 days after the issue's PR merges and then swept by the cron probe. File naming: `feature-{issueNumber}.feature`. |
+| `features/per-issue/` | Per-issue scenarios — run only by their own workflow's test phase (by `@adw-{N}` tag), never as part of the regression run; retained for 14 days after the issue's PR merges and then swept by the cron probe, which reads the per-issue and step-definition directories `.adw/scenarios.md` names, keeps a step-definition file a remaining scenario still uses, and for cucumber-js, cucumber-jvm and playwright-bdd files one `adw:chore` issue listing the step definitions that no feature file uses; for cucumber-jvm and playwright-bdd, the definitions a sweep's own removal leaves unused are listed by the next sweep. File naming: `feature-{issueNumber}.feature`. |
 
 Top-level `features/*.feature` files were removed in the BDD cutover (issue #493). All promoted scenarios now live exclusively under `features/regression/`.
 
 ### `.adw/scenarios.md` optional sections
 
-Three optional sections activate the regression-suite contract. When absent, the `scenario_writer` and `generate_step_definitions` prompts use their legacy free-form behaviour.
+Three optional sections activate the regression-suite contract. When absent, the `scenario_writer` prompt uses its legacy free-form behaviour.
 
 | Section | Effect when present |
 |---|---|
 | `## Per-Issue Scenario Directory` | `scenario_writer` routes per-issue output to `<value>/feature-{N}.feature` instead of the fallback directory. |
-| `## Regression Scenario Directory` | `scenario_writer` skips the `@regression` auto-promotion sweep (regression promotion becomes a deliberate human decision). |
-| `## Vocabulary Registry` | `generate_step_definitions` validates every step phrase against the registry file; fails loudly on unknown phrases. |
+| `## Regression Scenario Directory` | Names the regression suite's directory. `scenario_writer` never writes into it and reads its scenarios before it nominates one of its own; the suite grows only by a Promotion that a human decides (ADR-0068). |
+| `## Vocabulary Registry` | Names the phrase registry of the regression suite. Per-issue scenarios are phrased freely (ADR-0067). |
 
 ### Scenario Promotion
 
-ADW supports moving high-quality per-issue scenarios into the regression suite via a deliberate human approval signal and a cron-driven originate sweep.
+Promoting a per-issue scenario into `features/regression/` is a deliberate human decision. The scoring promotion sweep, with its threshold ramp, its `@promotion-suggested-<date>` tag and its rot/reuse advisory comment on promotion PRs, was removed under [ADR-0068](docs/adr/0068-promotion-by-nomination-and-human-decided-proposal.md). A per-issue scenario that still carries an old suggestion tag is swept on the normal 14-day rule. The scenario agent may nominate at most one scenario it creates per issue with the `@nominated` tag (`@nomination-declined` marks one the owner declined, never nominated again), and `adws/promotion/nominationCollector.ts` collects the Nominations of merged issues from the default branch. The cron checks once a day (`PROMOTION_PROPOSAL_INTERVAL_CYCLES`) whether a repository's Promotion Proposal is due (`adws/triggers/promotionProposalPass.ts`). At most once every `PROMOTION_PROPOSAL_INTERVAL_DAYS` (default 7), counted from the newest proposal on the forge, and only while no proposal is open, it files one Promotion Proposal for the Nominations of merged issues that no earlier proposal listed. Each candidate gets a checkbox and the analysis `/promote_regression_vocabulary` writes for it: why it qualifies, how it fits the Regression Suite, and its overlap with the scenarios already there. The proposal is labelled `adw:none`, so the pipeline never works it, and `promotion-proposal`. Once a day (`PROMOTION_DECISION_INTERVAL_CYCLES`), right after the Per-Issue Sweep, the cron's decision pass (`adws/triggers/promotionDecisionPass.ts`, deciding through the pure `adws/promotion/promotionDecider.ts`) acts on each proposal the owner has decided. Closing a proposal as completed approves the candidates ticked at that moment: ADW files one implementation issue labelled `adw:chore` and `regression-promotion`, never `hitl`, that links the proposal and names the approved scenarios. The chore pipeline works it without a scenario-writing phase: it moves each scenario on its own into the Regression Suite, reworded to the Vocabulary Registry, with the step definitions it needs, runs its test and review phases, and pre-approves the pull request, which merges without a second human gate. Every candidate not approved is declined: closing a proposal as not planned, or as completed with nothing ticked, declines them all, and so does leaving it open for 30 days, after which ADW closes it with a comment. A declined scenario's `@nominated` becomes `@nomination-declined` through an immediately merged pull request from `chore/nomination-decline`, so no later proposal offers it and the Per-Issue Sweep removes it on its 14-day rule. ADW leaves one comment with a hidden decision marker on each proposal it acts on, so it acts on each proposal once, also across cron restarts. The Per-Issue Sweep keeps the per-issue files of the candidates of every proposal not yet decided, open or closed, and of the scenarios every open implementation issue promotes, so their step definitions count as used and the unused step definition chore does not list them.
 
-`adws/triggers/promotionSweep.ts` runs on a cadence inside `trigger_cron.ts` (`runPromotionSweepTick`, gated by `PROMOTION_SWEEP_INTERVAL_CYCLES`) and can also be invoked by hand: `bunx tsx adws/triggers/promotionSweep.ts [--target-repo owner/repo]`. It lists tracked `features/per-issue/feature-{N}.feature` files, scores each against the vocabulary registry with a deterministic, auto-ramping threshold (no LLM), and reconciles against open `regression-promotion` issues via a `Promotes: feature-N` back-link in the issue body (`adws/core/promotionReconcileLink.ts`). The pure `promotionSweepDecider` (`adws/core/promotionSweepDecider.ts`) maps `{tagState, meetsThreshold, reconcile}` to one action: `originate` (no tag yet, qualifying score, no open promotion issue), `done` (a linked issue has merged), `decline` (an in-flight candidate whose tracker closed unmerged or carries `adw:blocked`), `redrive` (an in-flight candidate whose tracker is missing but still qualifying), `withdraw` (stranded and no longer qualifying), or `leave` (everything else). On `originate`, the sweep stamps `@promotion-suggested-<date>` via a commit scoped to that single file (never `git add -A`) on a dedicated `chore/promotion-sweep` branch, lands it through an immediately-merged PR (never a direct push), and only once that PR has merged files exactly one `adw:feature`-, `hitl`- and `regression-promotion`-labelled issue (`adws/core/promotionIssueBody.ts`) carrying precise `git mv` + vocabulary-registration instructions — a direct relocation that the normal SDLC pipeline carries out (`adw:feature`), not an automated mover PR, and whose PR a human approves (`hitl`). The auto-ramping threshold counts closed promotion issues whose PR merged in the last 90 days. Both the promotion sweep and the per-issue scenario sweep (`perIssueScenarioSweep.ts`) resolve identity entirely from the cron's own launch-boundary `GitContext` passed in by the caller, and are skipped (logged, non-fatal) rather than falling back to a cwd-derived repo when no launch context is available; removals/tags are persisted via a dedicated worktree + branch + immediately-merged PR (`perIssueSweepPersist.ts`), never a direct commit onto the shared checkout; a per-issue removal batch must first pass `sweepRemovalGate.ts` in that worktree (candidates a survivor still imports are kept, the base must pass the `.adw/commands.md` static checks, the post-removal tree must pass them too, removed files `tsc` reports missing are restored, and any other red discards the whole batch), and the promotion sweep also lists and reads its candidates from that worktree.
+### Regression Suite audit
 
-**`@promotion-suggested-<date>` / `@promotion-declined`** — the on-file lifecycle markers (`adws/core/promotionTagState.ts`), a terminal `none → suggested → declined` state machine (a decline always wins over a lingering suggestion).
+The Regression Suite audit applies the layer rule of [ADR-0067](docs/adr/0067-scenarios-prove-only-behaviour-at-a-declared-real-boundary.md) to a suite built before it, once per repository, through the proposal mechanism of [ADR-0068](docs/adr/0068-promotion-by-nomination-and-human-decided-proposal.md). The owner starts it by hand:
 
-**14-day TTL sweep** — `@promotion-suggested-<date>` tags that are never resolved are swept after 14 days by the per-issue scenario cron probe (see `app_docs/feature-oobdbg-bdd-cutover-polymorphic-prompts-sweep.md`). The sweep is promotion-tag-aware (`adws/core/promotionTagState.ts`): a file still carrying a live `@promotion-suggested-<date>` tag is exempted from deletion regardless of age (fail-safe — an unreadable file is also treated as exempt), so a pending suggestion is never silently lost to the TTL. Ignoring a suggestion has no penalty; the scenario stays in `features/per-issue/` until the 14-day TTL expires and its promotion tag is resolved.
+```sh
+bunx tsx adws/adwRegressionAudit.tsx                                              # ADW's own repository
+bunx tsx adws/adwRegressionAudit.tsx --target-repo owner/repo [--clone-url <url>]  # a target repository
+```
+
+The command exits 0 only when it filed the audit with every page. It refuses, with exit 1, while an audit of the repository is still open (close that one as not planned to run the command again), and when the forge cannot list the audits, no checkout of the default branch can be made, the Regression Suite holds no scenario or the Gherkin parser rejects one of its feature files. It audits every scenario of every `.feature` file under the `## Regression Scenario Directory` that `.adw/scenarios.md` names (default `features/regression`), read from a checkout of the default branch on `chore/regression-audit` that it never commits to; a `@regression` scenario outside that directory is not audited. The audit agent (`/audit_regression_suite`, `adws/agents/regressionAuditAgent.ts`) judges the scenarios in batches of 15 (`MAX_AUDIT_BATCH_SCENARIOS`) and writes nothing. For each scenario it traces the step definitions into the support code and names the Real Boundary the step code drives, or says that it runs in-process, whatever its `@boundary-<name>` tag claims. It names the unit test that asserts the same behaviour, if any, and recommends `keep` or `remove` with a reason: remove when the scenario runs in-process and a unit test covers it, when a scenario that drives a Real Boundary already guards the same behaviour, or when its step definitions rot; keep an in-process scenario that no unit test covers, saying that a unit test would replace it.
+
+ADW files the result as one issue labelled `adw:none` and `regression-audit`, with one checkbox per scenario. A tick means keep, and the scenarios recommended to keep are ticked in advance. Each scenario shows its execution level (a Real Boundary's name or In-process), its covering unit test ("None found." when there is none) and the recommendation with its reason. A suite too large for one issue description continues on numbered page comments that ADW posts on the same issue, and the boxes of every page count. To decide, tick what to keep, untick what to remove, and close the issue as completed.
+
+Once a day (`PROMOTION_DECISION_INTERVAL_CYCLES`), right after the Promotion Proposal decision pass, the cron's Regression Suite audit decision pass (`adws/triggers/regressionAuditDecisionPass.ts`, ruling through the audit rules of `adws/promotion/promotionDecider.ts`) acts on each audit the owner closed. Closed as completed with at least one scenario unticked, the audit gets one chore issue labelled `adw:chore` and `regression-audit-removal`, never `hitl`, which links the audit and lists the unticked scenarios by feature file. A later pass finds that issue again by its `Removes: Regression Suite audit #N` line instead of filing a second one. The chore pipeline deletes the listed scenarios (and a feature file left empty), deletes the step definitions no remaining feature file uses with the helpers only they used, and prunes the Vocabulary Registry to the phrases a remaining Regression Suite scenario still uses; it runs its test and review phases, and its pull request merges without a second human gate. Closed as completed with nothing unticked, the audit keeps every scenario and nothing is filed. Closed as not planned, it changes nothing, and left open it changes nothing for any length of time: an audit never expires, and ADW never closes one. ADW leaves one comment with a hidden decision marker on each audit it acts on, so it acts on each audit once, also across cron restarts.
 
 ### Running BDD scenarios on the host
 
@@ -419,6 +409,7 @@ Docker execution is entirely optional — the test suite runs identically on the
 ├── commands/           # Claude Code slash commands
 │   ├── adw_init.md
 │   ├── align_plan_scenarios.md
+│   ├── audit_regression_suite.md  # Regression Suite audit of a batch of scenarios: execution level, covering unit test and keep/remove, answered as JSON; writes nothing
 │   ├── bug.md
 │   ├── chore.md
 │   ├── classify_issue.md
@@ -432,7 +423,6 @@ Docker execution is entirely optional — the test suite runs identically on the
 │   ├── feature.md
 │   ├── find_issue_dependencies.md
 │   ├── generate_branch_name.md
-│   ├── generate_step_definitions.md
 │   ├── implement.md
 │   ├── install.md
 │   ├── patch.md
@@ -464,12 +454,20 @@ Docker execution is entirely optional — the test suite runs identically on the
 │   ├── domain-modeling/
 │   │   ├── ADR-FORMAT.md
 │   │   ├── GLOSSARY-FORMAT.md
+│   │   ├── agents/
+│   │   │   └── openai.yaml
 │   │   └── SKILL.md
 │   ├── grill-me/
+│   │   ├── agents/
+│   │   │   └── openai.yaml
 │   │   └── SKILL.md
 │   ├── grill-with-docs/
+│   │   ├── agents/
+│   │   │   └── openai.yaml
 │   │   └── SKILL.md
 │   ├── grilling/
+│   │   ├── agents/
+│   │   │   └── openai.yaml
 │   │   └── SKILL.md
 │   ├── improve-codebase-architecture/
 │   │   ├── REFERENCE.md
@@ -489,6 +487,7 @@ Docker execution is entirely optional — the test suite runs identically on the
 │   │   ├── deep-modules.md
 │   │   ├── interface-design.md
 │   │   ├── mocking.md
+│   │   ├── step-definitions.md
 │   │   └── tests.md
 │   ├── tdd/
 │   │   ├── SKILL.md
@@ -520,7 +519,9 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   ├── adwChore.helpers.ts  # Shared helpers for the adwChore tests
 │   ├── adwChore.test.ts
 │   ├── adwInitPrompt.helpers.ts  # Shared helpers for the adw_init prompt tests
+│   ├── adwInitPrompt.boundaries.test.ts
 │   ├── adwInitPrompt.mobile.test.ts
+│   ├── adwInitPrompt.mobileSweep.test.ts
 │   ├── adwInitPrompt.test.ts
 │   ├── adwMerge.failedMerge.test.ts
 │   ├── adwMerge.gates.test.ts
@@ -532,6 +533,7 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   ├── adwPlanBuildTest.test.ts
 │   ├── adwPlanBuildTestReview.test.ts
 │   ├── adwUpgrade.test.ts
+│   ├── auditRegressionSuitePrompt.test.ts
 │   ├── buildPromptsScope.test.ts
 │   ├── checkBranchNames.test.ts
 │   ├── checkGitGhGuard.test.ts
@@ -541,14 +543,21 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   ├── depauditTriageSkill.test.ts
 │   ├── deployWorkersWorkflow.test.ts
 │   ├── envelopeConformanceWorkflow.test.ts
-│   ├── generateStepDefinitionsPrompt.test.ts
 │   ├── healthCheckChecks.test.ts
+│   ├── implementTddPrompt.test.ts
 │   ├── issueDependencies.test.ts
 │   ├── planningCommandsPrompt.test.ts
+│   ├── promoteRegressionVocabularyPrompt.test.ts
 │   ├── prTemplateMarker.test.ts
+│   ├── pullRequestPrompt.test.ts
 │   ├── regressionWorkflow.test.ts
+│   ├── resolveFailedScenarioPrompt.test.ts
+│   ├── reviewPrompt.helpers.ts  # Shared helpers for the reviewPrompt tests
+│   ├── reviewPrompt.scenarios.test.ts
 │   ├── reviewPrompt.test.ts
+│   ├── scenarioWriterPrompt.test.ts
 │   ├── triggerWebhook.test.ts
+│   ├── vocabularyScope.test.ts
 │   └── vocabularyTemplate.test.ts
 ├── agents/             # Claude Code agent runners
 │   ├── __tests__/      # Vitest unit tests
@@ -559,9 +568,10 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   │   ├── commitIdentity.integration.test.ts
 │   │   ├── documentAgent.test.ts
 │   │   ├── gitAgent.test.ts
+│   │   ├── proposalAnalysisAgent.test.ts
 │   │   ├── refactorAgent.test.ts
+│   │   ├── regressionAuditAgent.test.ts
 │   │   ├── reviewPromptArgs.test.ts
-│   │   ├── rotAnalysisAgent.test.ts
 │   │   ├── scenarioFidelityAgent.test.ts
 │   │   ├── testAgent.test.ts
 │   │   └── testRetry.test.ts
@@ -582,19 +592,22 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   ├── planAgent.ts
 │   ├── refactorAgent.ts  # Applies coding-guideline fixes via the /refactor skill (mirrors patchAgent for guideline violations)
 │   ├── prAgent.ts
+│   ├── proposalAnalysisAgent.ts  # Promotion Proposal analysis over /promote_regression_vocabulary: why each candidate qualifies, how it fits the Regression Suite and its overlaps, validated as one analysis per candidate
+│   ├── regressionAuditAgent.ts  # Regression Suite audit of one batch over /audit_regression_suite: boundary or in-process, covering unit test and keep/remove with a reason, validated as one audit per scenario
 │   ├── resolutionAgent.ts  # Plan-scenario mismatch resolution
 │   ├── reviewAgent.ts
 │   ├── reviewPromptArgs.ts  # ReviewIssueKind and ReviewPromptContext — the typed arguments the review prompt receives (guidance section, issue kind, scenario image paths)
-│   ├── rotAnalysisAgent.ts  # Per-phrase reuse/rot analysis for regression-promotion PRs
 │   ├── scenarioAgent.ts  # BDD scenario planner agent
 │   ├── scenarioFidelityAgent.ts  # Compares frozen scenarios against issue body after resolve
-│   ├── stepDefAgent.ts  # Step definition generation agent
 │   ├── testAgent.ts
 │   ├── testRetry.ts
 │   └── validationAgent.ts  # Plan-scenario validation
 ├── core/               # Configuration and utilities
 │   ├── __tests__/      # Vitest unit tests
 │   │   ├── fixtures/
+│   │   │   ├── cucumberJsUsage/      # cucumber-js project and `usage` JSON report for the unused-step reader tests
+│   │   │   ├── cucumberJvmUnused/    # Java/Kotlin step definitions, features and `unused` plugin reports for the cucumber-jvm reader tests
+│   │   │   ├── playwrightBddUnused/  # Features, step templates and `bddgen export --unused-steps` output for the playwright-bdd reader tests
 │   │   │   ├── decisionDocs.ts  # Shared module-doc/ADR fixtures for the docs-decisions tests
 │   │   │   ├── deviceOutcome.ts  # Reads the outcome of withDevices for a test that expects one kind of it: the result of a ready outcome, or the failure of any other
 │   │   │   ├── leftoverDevicesHost.ts  # Recording host that reports emulators and simulators left behind, for the device inventory and janitor tests
@@ -610,6 +623,7 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   │   ├── authGate.test.ts
 │   │   ├── baselineGate.record.test.ts
 │   │   ├── baselineGate.test.ts
+│   │   ├── boundaryList.test.ts
 │   │   ├── checkRunner.combinedOutput.test.ts
 │   │   ├── checkRunner.integration.test.ts
 │   │   ├── checkRunner.test.ts
@@ -627,6 +641,7 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   │   ├── deviceLifecycle.retries.test.ts
 │   │   ├── deviceLifecycle.test.ts
 │   │   ├── deviceSourceConfig.test.ts
+│   │   ├── cucumberJvmUnusedReport.test.ts
 │   │   ├── docsDecisions.test.ts
 │   │   ├── docsDecisionViolations.test.ts
 │   │   ├── docsGuards.test.ts
@@ -657,6 +672,7 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   │   ├── modelRouting.test.ts
 │   │   ├── phaseRunner.test.ts
 │   │   ├── postMergeVerdict.test.ts
+│   │   ├── playwrightBddUnusedReport.test.ts
 │   │   ├── processLiveness.test.ts
 │   │   ├── projectConfig.test.ts
 │   │   ├── projectConfigCommands.test.ts
@@ -664,9 +680,6 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   │   ├── projectConfigLoad.test.ts
 │   │   ├── providerConfig.test.ts
 │   │   ├── prReviewInvocation.test.ts
-│   │   ├── promotionReconcileLink.test.ts
-│   │   ├── promotionSweepDecider.test.ts
-│   │   ├── promotionTagState.test.ts
 │   │   ├── rateLimitWaitPolicy.test.ts
 │   │   ├── regressionTriage.test.ts
 │   │   ├── remoteReconcile.test.ts
@@ -677,6 +690,7 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   │   ├── resolveVerdict.test.ts
 │   │   ├── resumePolicy.test.ts
 │   │   ├── scenarioRunner.test.ts
+│   │   ├── scenarioDirectories.test.ts
 │   │   ├── selfHostLaunch.test.ts
 │   │   ├── slackNotifier.test.ts
 │   │   ├── sshCloneUrl.test.ts
@@ -687,14 +701,18 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   │   ├── staticCheckFixLoop.progress.test.ts
 │   │   ├── staticCheckFixLoopHelpers.ts  # Shared helpers for the fix-loop tests
 │   │   ├── stepDefDetection.test.ts
+│   │   ├── stepDefinitionSources.test.ts
 │   │   ├── targetRepoManager.test.ts
 │   │   ├── testReportParser.attachments.test.ts
+│   │   ├── testReportParser.incomplete.test.ts
 │   │   ├── testReportParser.test.ts
 │   │   ├── testVerdict.test.ts
 │   │   ├── topLevelState.test.ts
 │   │   ├── unaddressedComments.test.ts
 │   │   ├── unifiedDiff.parse.test.ts
 │   │   ├── unifiedDiff.touchedPaths.test.ts
+│   │   ├── unusedStepIssueBody.test.ts
+│   │   ├── unusedStepReport.test.ts
 │   │   ├── upgradeClaim.integration.test.ts
 │   │   ├── upgradeClaim.test.ts
 │   │   ├── upgradeFailureCap.test.ts
@@ -711,6 +729,7 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   ├── applicationType.ts  # Pure application-type mapping: type → runner mode, evidence kinds, review guidance section (resolveApplicationType, APPLICATION_TYPE_PROFILES)
 │   ├── authGate.ts     # Host-wide auth gate: detects auth failures, writes paused_auth state, triggers Slack alerts
 │   ├── baselineGate.ts  # Baseline verdict for a base checkout: installs dependencies, runs the static checks, then the declared dev server → green / checks_red / server_down (runBaselineChecks, declaredDevServerCommand); BaselineRecord (passed / waived, isBaselineWaived)
+│   ├── boundaryList.ts  # Pure boundary list: parses the `## Real Boundaries` section of `.adw/scenarios.md` (absent vs declared, malformed entries) and checks that each scenario carries one `@boundary-<name>` tag naming a declared boundary (parseBoundaryList, checkBoundaryTags)
 │   ├── checkRunner.ts  # Static-check runner: runs type check, additional type checks, lint and build from .adw/commands.md in fixed order; exit code is the verdict, N/A skipped (runStaticChecks, runShellCommand)
 │   ├── claudeStreamParser.ts  # Claude JSONL stream parsing
 │   ├── conditionalDocsRegistry.ts  # Parse/serialize/query .adw/conditional_docs.md; ConditionalDocEntry and ConditionalDocsRegistry types; glob-based ownership routing (findOwningEntry)
@@ -724,6 +743,7 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   ├── deviceInventory.ts  # Finds the emulators and simulators named adw-<adwId> on the host and removes one, through the injected executor, for the device janitor sweep
 │   ├── deviceLifecycle.ts  # withDevices: creates, boots and hands over one AVD and one simulator named adw-<adwId>, trying each boot three times, and returns ready, boot failed or tool missing, after removing everything it created
 │   ├── deviceSourceConfig.ts  # Pure: the four device-source sections of .adw/project.md (parseDeviceSourceSections) and the device source a profile with platforms needs (resolveDeviceSource, DeviceSourceConfigError)
+│   ├── cucumberJvmUnusedReport.ts  # Pure: parses cucumber-jvm's `unused` plugin report and locates each `<class>.<method>(…)` row in the step-definition sources by package, class and method
 │   ├── docsDecisions.ts  # Module doc ↔ ADR checks: an entry's Decisions: block vs. its doc's ## Decisions section, and records missing from docs/adr/
 │   ├── docsGuards.ts  # Post-write guards for app_docs/: bloat detection (line-count ceiling) and regrowth detection (overlapping Owns: globs between entries); runDocsGuards composes both
 │   ├── docsIndexHealth.ts  # Migration acceptance gate helpers for conditional_docs.md ↔ app_docs/ bijection health
@@ -754,15 +774,12 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   ├── agentTimeouts.ts  # Per-phase agent timeout constants
 │   ├── pauseQueue.ts   # Pause queue for rate-limit pause/resume; entries carry the reported reset time (ISO 8601) and limit type when known
 │   ├── phaseRunner.ts  # PhaseRunner / CostTracker composition; runPhase/runPhasesParallel loop over attempts, riding a five_hour RateLimitError out in-process (rateLimitWaitPolicy.ts) before falling back to the pause path for everything else
+│   ├── playwrightBddUnusedReport.ts  # Pure: parses the `bddgen export --unused-steps` table (pattern and `<file>:<line>` location per definition no feature file uses)
 │   ├── portAllocator.ts
 │   ├── postMergeVerdict.ts  # Pure: the verdict of a scenario re-run on a branch merged with the base branch (green, or red with one failure per failed scenario, failed tag or dev server that did not start), and what a merge-in leaves for the park comment (MergedInBase, PostMergeRed, combineMergedIn)
 │   ├── processKill.ts  # Process kill utilities (SIGTERM → SIGKILL escalation)
 │   ├── processLiveness.ts  # PID-reuse-safe process liveness checks
 │   ├── projectConfig.ts  # Loads and parses the `.adw/` files; `applicationType` has no default (an absent or empty `## Application Type` is `null`); `deviceSources` holds the four device-source sections of `project.md`, each `null` when absent or empty
-│   ├── promotionIssueBody.ts  # Pure builder for the #734-shaped promotion issue title/body/labels (git mv + vocabulary-registration instructions)
-│   ├── promotionReconcileLink.ts  # Pure matcher: parses `Promotes: feature-N` back-link, resolves open/no-issue/blocked/closed-unmerged/merged reconciliation fact
-│   ├── promotionSweepDecider.ts  # Pure lifecycle decider: {tagState, meetsThreshold, reconcile} → originate/leave/done/decline/redrive/withdraw
-│   ├── promotionTagState.ts  # Pure parse/serialize of `@promotion-suggested-<date>`/`@promotion-declined` markers; terminal none→suggested→declined state machine
 │   ├── providerConfig.ts  # .adw/providers.md reader (loadProviderConfig/parseCodeHostForge/parseIssueTrackerForge) — moved out of adws/providers/repoContext.ts to keep it under the line cap (#819); yields per-port forge names, not Platform, since #823
 │   ├── prReviewInvocation.ts  # resolvePrReviewInvocation — the branch→PR/adwId resolution lifted out of adwPrReview.tsx's main() so it runs after the launch boundary exists (#820)
 │   ├── rateLimitWaitPolicy.ts  # Pure decideRateLimitWait/sleepUntil: whether a RateLimitError rides out in-process (five_hour type with a reset time) or escalates to the pause queue
@@ -775,6 +792,7 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   ├── resolveVerdict.ts      # Pure verdict: computes pass/retry/hard-fail for scenario fix loops
 │   ├── resumePolicy.ts  # Bounded N-cap resume policy: nextResumeAction computes RESUME/ESCALATE; human_gated stage + escalate_human_gated decision on cap exhaustion
 │   ├── retryOrchestrator.ts
+│   ├── scenarioDirectories.ts  # Pure resolveScenarioDirectories: the per-issue, regression and step-definition directories `.adw/scenarios.md` names, normalised to repository-relative paths (defaults `features/per-issue`, `features/regression`)
 │   ├── scenarioRunner.ts  # Pure `resolveScenarioRunner(runnerMode, projectConfig)`: the run-by-tag command, step-definition directory and extensions, per-tag proof directory, install command and stack signals of each runner mode (`descriptor`: `.adw/` as written; `adw_playwright`: ADW's Playwright project)
 │   ├── selfHostLaunch.ts  # Memoised framework-identity check: a launch whose repo is the framework's own (even with `--target-repo` passed) counts as self-host for the guardrails gate
 │   ├── slackNotifier.ts  # Slack Incoming Webhook client for error/problem alerting
@@ -784,11 +802,14 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   ├── stateHelpers.ts
 │   ├── staticCheckFixLoop.ts  # Static-check fix loop with no cap: check runner, fix round through an injected FixRoundPort, guard, check runner; stops when a round makes no progress, i.e. identical combined output or a round the guard rejects (runStaticCheckFixLoop)
 │   ├── stepDefDetection.ts  # Step definition file-extension detection by BDD framework (stepDefExtensionsFor, hasStepDefinitions, isGherkinFramework)
+│   ├── stepDefinitionSources.ts  # The step-definition source files of a worktree: every file under the given directories with one of the given extensions, read as text; missing directories and unreadable entries are skipped
 │   ├── targetRepoManager.ts  # Target repo workspace shim — SSH clone-URL rewrite + ensureRepoWorkspace delegation + ~/.claude.json trust write via ensureWorkspaceTrusted (#846)
 │   ├── testReportParser.ts  # JUnit XML test report parser — reads xunit output into TestReport (total, passed, failed, skipped, per-case status)
 │   ├── testVerdict.ts  # Pure test verdict computation (enabled, hasFailures, testcaseCount, frameworkDetected → verdict)
 │   ├── unaddressedComments.ts  # readUnaddressedComments — the pr-review bot/self/ADW-signed comment filter over injected reads, decomposed off the legacy prCommentDetector composite (#820)
 │   ├── unifiedDiff.ts  # Pure unified-diff parser (parseUnifiedDiff, touchedPaths) feeding the fix-round guard
+│   ├── unusedStepIssueBody.ts  # Pure: the `adw:chore` issue the per-issue sweep files listing unused step definitions (capped at 100), and the `Reconciles: unused-step-definitions` marker that keeps it to one open issue per repository
+│   ├── unusedStepReport.ts  # Pure unused step report: one report reader per `## BDD Framework` (cucumber-js usage report; cucumber-jvm and playwright-bdd unused-steps reports; others are not_supported), the dry-run command that writes it, and the step definitions/files no feature file uses
 │   ├── upgradeClaim.ts # Atomic upgrade-claim primitive via GitHub branch namespace (winner/loser resolution)
 │   ├── upgradeFailureCap.ts  # Pure helpers for counting bot-authored upgrade-failure comments — used by adwUpgrade to cap regeneration failures before escalating to human
 │   ├── utils.ts
@@ -903,6 +924,7 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   │   ├── baseScenarioRerun.server.test.ts
 │   │   ├── baseScenarioRerun.test.ts
 │   │   ├── baseWorktree.test.ts
+│   │   ├── boundaryTagGate.test.ts
 │   │   ├── branchIdentityFallback.test.ts
 │   │   ├── branchNameResolution.test.ts
 │   │   ├── buildPhase.test.ts
@@ -929,7 +951,6 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   │   ├── prReviewPhase.spawnLock.test.ts  # initializePRReviewWorkflow takes the issue's spawn lock before it records itself as the owner
 │   │   ├── prReviewPhase.test.ts
 │   │   ├── progressGate.test.ts
-│   │   ├── promotionRotAdvisory.test.ts
 │   │   ├── reviewPhase.test.ts
 │   │   ├── reviewPhaseApprovalGate.test.ts
 │   │   ├── reviewPhaseEvidence.test.ts
@@ -942,10 +963,10 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   │   ├── scenarioProofRun.evidence.test.ts
 │   │   ├── scenarioProofRun.helpers.ts
 │   │   ├── scenarioProofRun.test.ts
-│   │   ├── rotAdvisoryFormat.test.ts
 │   │   ├── scenarioTestFixLoop.regression.test.ts
 │   │   ├── scenarioTestFixLoop.test.ts
 │   │   ├── scenarioTestPhase.test.ts
+│   │   ├── scenarioTestPhase.boundaryTags.test.ts
 │   │   ├── scenarioTestPhase.deviceBoot.test.ts
 │   │   ├── scenarioTestPhase.deviceSource.test.ts
 │   │   ├── scenarioTestPhase.devices.test.ts
@@ -954,7 +975,6 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   │   ├── scenarioTestPhase.server.test.ts
 │   │   ├── startupFailureLog.test.ts
 │   │   ├── stackCoherenceReporter.test.ts
-│   │   ├── stepDefPhase.test.ts
 │   │   ├── staticCheckFixRound.failure.test.ts
 │   │   ├── staticCheckFixRound.fix.test.ts
 │   │   ├── staticCheckFixRound.helpers.ts  # Shared helpers for the fix-round tests
@@ -981,6 +1001,7 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   ├── baselinePhase.ts  # Baseline phase (executeBaselinePhase): installs, runs the static checks and starts the declared dev server on the base branch before any work; parks the workflow when the base is red, records a green base in the top-level state, does nothing under a waiver
 │   ├── baseScenarioRerun.ts  # Single-scenario re-run on the base checkout (buildBaseScenarioRerun): tags the failing scenario, runs it alone under the base branch's dev server where one is declared, reports passed / failed / not run; the devices the gate hands it go into the run command's environment
 │   ├── baseWorktree.ts  # Base-branch worktree port: a detached checkout at .worktrees/base-issue-<N>-<adwId>, shared by the baseline and the re-runs and removed when the process exits (buildBaseWorktreePort, sharedBaseWorktree)
+│   ├── boundaryTagGate.ts  # Boundary-tag gate run before the scenarios: reads the worktree's `## Real Boundaries` list and per-issue feature files at call time; a missing or undeclared `@boundary-<name>` tag comes back as a failing scenario proof for the fix loop
 │   ├── branchIdentityFallback.ts  # Slug-agnostic branch recovery — findExistingBranchForIssue, recoverAdwIdForBranch
 │   ├── branchNameResolution.ts  # Branch name resolution for worktree takeover paths
 │   ├── declaredDevServer.ts  # The dev server a repository declares in its raw .adw/commands.md (readDeclaredDevServer), shared by the baseline and the scenario phase
@@ -1004,12 +1025,9 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   ├── decidePostReviewOutcome.ts  # Pure post-review gate: computes PostReviewOutcome (writeAwaitingMerge, workflowStage) from reviewPassed flag
 │   ├── prReviewCompletion.ts  # PR review completion/error handling
 │   ├── prReviewPhase.ts  # PR review phase implementation — initializePRReviewWorkflow accepts an optional LaunchBoundary and reuses its providers for createRepoContext when the identities agree, mirroring workflowInit.ts (#796)
-│   ├── startupFailureLog.ts  # recordStartupFailure — writes a detached orchestrator's startup failure to its own execution log (never throws)
 │   ├── proofPublishPhase.ts  # Publishes scenario proof comment to the PR after scenarioTestPhase
-│   ├── promotionRotAdvisory.ts  # Non-blocking rot/reuse advisory PR comment orchestration for regression-promotion PRs
 │   ├── reviewPromptContext.ts  # Builds the ReviewPromptContext for a workflow; reviewIssueKind maps issue type + labels (regression-promotion) to a ReviewIssueKind
 │   ├── reviewPatchHelpers.ts  # Dispatches review blockers to patchAgent or refactorAgent based on blocker type
-│   ├── rotAdvisoryFormat.ts  # Formats rotAnalysisAgent output into the advisory PR comment body
 │   ├── reviewRetryLoop.ts  # The review retry loop of every review orchestrator (runReviewRetryLoop): the one owner of the review attempt counter, in which a failed dev-server start is a failed review carrying the server's output (serverStartBlocker, recordFailedStartReview)
 │   ├── reviewPhase.ts  # Passive judge review phase (reads scenario proof, no dev server) — approval goes through repoContext.codeHost.approvePullRequest, not the adws/github approvePR free function (#796)
 │   ├── scenarioFixPhase.ts  # Fixes failed scenarios from a previous scenarioTestPhase run
@@ -1020,7 +1038,6 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   ├── scenarioTestPhase.ts  # Runs BDD scenarios tagged @adw-{issueNumber} and @regression under the declared dev server; runs none when it does not start; fails before running anything when a profile with platforms lacks a device-source section; for a profile with platforms it runs the scenarios on the workflow's own emulator and simulator, and parks `device_boot_failed` when a device does not boot in three attempts or a host tool is missing
 │   ├── sdlcReviewHandoff.ts  # SDLC review-failure handoff extracted from adwSdlc.tsx for BDD testability
 │   ├── startupFailureLog.ts  # recordStartupFailure — appends an orchestrator's startup error to its own execution log (never throws; caller rethrows)
-│   ├── stepDefPhase.ts  # Step definition generation phase
 │   ├── stackCoherenceReporter.ts  # Warns via the adw:unverified channel on an incoherent detected config (reportStackCoherence)
 │   ├── staticCheckFixRound.ts  # Builds the FixRoundPort: one fix-agent run per round over every failing check, committed and diffed (`fix`), pushed (`keep`), or reset to the remote branch and verified to be back at the round's base (`discard`)
 │   ├── staticCheckGate.ts  # Static-check gate: runs the checks, drives the fix loop on a red check, parks the workflow when it cannot go green
@@ -1045,9 +1062,9 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   │   │   ├── devServerJanitorDeps.ts  # Shared dependency fakes for the dev-server janitor tests
 │   │   │   ├── deviceJanitorDeps.ts  # Shared dependency fakes for the device janitor tests
 │   │   │   ├── docsIndexSweepHarness.ts  # Shared fakes for the docs-index sweep tests
+│   │   │   ├── perIssueScenarioSweep.base.ts  # Frozen copy of the pre-refactor per-issue sweep, the reference for the equivalence tests
+│   │   │   ├── perIssueSweepDeps.ts  # Shared sweep dependency fakes: tracked-file listing, in-memory issue tracker, step-usage outcomes
 │   │   │   ├── perIssueSweepPersistHarness.ts  # Shared GitContext/CodeHost/SweepBase fakes for the sweep-persist tests
-│   │   │   ├── promotionSweepDefaultsHarness.ts  # Shared fakes and constants for the promotion-sweep defaults tests
-│   │   │   ├── promotionSweepHarness.ts  # Shared dependency harness and feature fixtures for the promotion-sweep tests
 │   │   │   └── retryHandlerDeps.ts  # Shared dependency fakes for the retry handler tests
 │   │   ├── autoMergeHandler.postMerge.test.ts
 │   │   ├── autoMergeHandler.test.ts
@@ -1081,16 +1098,28 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   │   ├── pauseQueueDecider.test.ts
 │   │   ├── pauseQueueScanner.test.ts
 │   │   ├── perIssueScenarioSweep.test.ts
+│   │   ├── perIssueScenarioSweep.directories.test.ts
+│   │   ├── perIssueScenarioSweep.equivalence.test.ts
+│   │   ├── perIssueScenarioSweep.proposalExemption.test.ts
+│   │   ├── perIssueScenarioSweep.unusedSteps.test.ts
 │   │   ├── perIssueSweepPersist.test.ts
 │   │   ├── perIssueSweepPersistBase.test.ts
+│   │   ├── perIssueSweepStepUsage.test.ts
+│   │   ├── perIssueSweepStepUsage.unusedSteps.test.ts
+│   │   ├── promotionDecisionPass.helpers.ts  # Shared fakes for the promotion decision pass tests
+│   │   ├── promotionDecisionPass.test.ts
+│   │   ├── promotionProposalDefaults.test.ts
+│   │   ├── legacy/
+│   │   │   └── promotionProposalIssues.legacy.ts  # The base branch's promotionProposalIssues.ts, compared with the label-parameterised listings
+│   │   ├── promotionProposalIssues.equivalence.test.ts  # Seeded comparison of the listings with the base branch's copy
+│   │   ├── promotionProposalIssues.test.ts
+│   │   ├── promotionProposalPass.test.ts
+│   │   ├── regressionAuditDecisionPass.test.ts
+│   │   ├── regressionAuditIssues.test.ts
+│   │   ├── regressionAuditRun.test.ts
+│   │   ├── regressionAuditRunDefaults.test.ts
 │   │   ├── sweepImportGraph.test.ts
 │   │   ├── sweepRemovalGate.test.ts
-│   │   ├── promotionSweep.test.ts
-│   │   ├── promotionSweepDefaults.test.ts
-│   │   ├── promotionSweepDefaultsPersist.test.ts
-│   │   ├── promotionSweepDefaultsStats.test.ts
-│   │   ├── promotionSweepLifecycle.test.ts
-│   │   ├── promotionSweepWorktree.test.ts
 │   │   ├── rateLimitProbe.test.ts
 │   │   ├── regionOverlap.test.ts
 │   │   ├── regionOverlapSignals.test.ts
@@ -1123,8 +1152,19 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   ├── deviceJanitor.ts  # Janitor probe that removes emulators and simulators left behind by dead workflows (orchestrator not running and no live holder of the issue's spawn lock, worktree outside the dev-server janitor grace period)
 │   ├── docsIndexSweep.ts  # Cron probe for docs-index health sweep
 │   ├── docsIndexSweepDefaults.ts  # Production dependency defaults for docsIndexSweep
-│   ├── perIssueScenarioSweep.ts  # Cron probe: deletes features/per-issue/feature-{N}.feature (+ feature-{N}.* / feature-{N}-* step defs, + step defs whose feature is gone) 14 days after the issue's PR merges, every batch through sweepRemovalGate; acts on the injected launch boundary's repo (git ops on its GitContext, merged-PR lookups via its CodeHost), no identity resolution of its own (#797)
+│   ├── perIssueScenarioSweep.ts  # Cron probe: deletes per-issue feature-{N}.feature (+ feature-{N}.* / feature-{N}-* step defs, + step defs whose feature is gone) 14 days after the issue's PR merges, from the directories `.adw/scenarios.md` names, keeping step-def files a remaining scenario still uses and the stale scenarios an open Promotion Proposal lists; every batch through sweepRemovalGate; acts on the injected launch boundary's repo (git ops on its GitContext, merged-PR lookups via its CodeHost), no identity resolution of its own (#797)
 │   ├── perIssueSweepPersist.ts  # Persists a sweep removal batch via a dedicated worktree/branch/immediately-merged PR, resolved from the passed launch boundary — worktree ops on its GitContext, PR ops on its CodeHost (#797)
+│   ├── perIssueSweepStepUsage.ts  # The sweep's dry run that writes the scenario runner's usage report, the step files it keeps out of a removal batch, and the reconcile that files at most one unused-step `adw:chore` issue per repository; never throws
+│   ├── promotionDecisionDefaults.ts  # The decision pass's defaults on the launch boundary: proposal and implementation-issue listings, the `chore/nomination-decline` checkout and immediately merged decline PR, implementation-issue filing, the decision record and the close of an expired proposal
+│   ├── promotionDecisionPass.ts  # Daily Promotion Proposal decision pass: acts once on each decided or 30-day-old proposal — files the `adw:chore` implementation issue for the approved candidates, declines the others, leaves a decision record
+│   ├── promotionProposalDefaults.ts  # The weekly pass's defaults on the launch boundary: proposal listing, read-only default-branch checkout, merge lookup, analysis agent run in the checkout, filing labelled `adw:none` first
+│   ├── promotionProposalIssues.ts  # The repository's Promotion Proposals as the forge lists them (label search), the open proposals' candidates, and the sweep's exemptions; the listings take their label, so the Regression Suite audits and their removal issues are listed by the same code
+│   ├── promotionProposalPass.ts  # Weekly Promotion Proposal pass: files one proposal of the eligible Nominations when none is open or recent; never throws
+│   ├── regressionAuditDecisionDefaults.ts  # The audit decision pass's defaults on the launch boundary: audit and removal-issue listings, removal-issue filing and the read-back decision record
+│   ├── regressionAuditDecisionPass.ts  # Daily Regression Suite audit decision pass: files one `adw:chore` removal issue for an audit closed as completed with scenarios unticked, records each decided audit once, never touches an open one; never throws
+│   ├── regressionAuditIssues.ts  # The Regression Suite audits and audit removal issues as the forge lists them, and filing an issue whose labels must all land
+│   ├── regressionAuditRun.ts  # The hand-started Regression Suite audit: refuses while an audit is open, audits the suite in batches of 15 in a read-only checkout and files the audit with its page comments; never throws
+│   ├── regressionAuditRunDefaults.ts  # The audit run's defaults on the launch boundary: audit listing, `chore/regression-audit` checkout, regression feature files, the agent per batch, filing, page comments and their read-back
 │   ├── sweepImportGraph.ts  # Pure relative-import graph: keeps removal candidates a surviving file still imports; maps tsc TS2307 output back to removed files
 │   ├── sweepRemovalGate.ts  # Post-removal gate in the sweep worktree: base checks, apply removals, re-run static checks, restore files reported missing, hard-fail (discard batch) otherwise
 │   ├── cronProcessGuard.ts  # Duplicate cron process prevention
@@ -1139,8 +1179,6 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   ├── pauseQueueResume.ts  # Extracted from pauseQueueScanner: resumeWorkflow removes the queue entry before spawning the orchestrator (closes the duplicate-spawn window), re-appending it with a strike via appendToPauseQueue if the spawn fails inside its readiness window; injectable spawn seam
 │   ├── pauseQueueScanner.ts  # Thin shell over pauseQueueDecider: scans as one cron — probes only entries the scanning cron's launch identity owns, at most once per scan, never before an owned entry's reset time; posts best-effort stage/error comments through a per-entry launch boundary (buildLaunchBoundary from the entry's own --target-repo args), fixing a latent bug where target-repo entries' error comments were silently dropped by a cwd-vs-remote identity mismatch (#797)
 │   ├── rateLimitProbe.ts  # Pause-queue probe: stream-json ping classified through claudeStreamParser (clear/limited/failed/unknown) returning the limit type and reset time; no text fallback; injectable exec
-│   ├── promotionSweep.ts  # Promotion sweep (cron-dispatched + manual CLI): scores per-issue scenarios, reconciles against open regression-promotion issues via `Promotes: feature-N` back-link, tags + files a #734-shaped relocation issue
-│   ├── promotionSweepDefaults.ts  # Production GitContext/provider/fs-backed dependency defaults for runPromotionSweep — makeDefaultDeps(boundary, getBase) closes over the passed launch boundary and a lazily created sweep worktree (git ops on its GitContext, forge ops on its providers), no identity resolution of its own (#797)
 │   ├── regionOverlap.ts  # Pure decision module for region-overlap serialization (no I/O)
 │   ├── regionOverlapSignals.ts  # Side-effecting boundary for region-overlap: registers durable Blocked-by deps and posts explanatory comments
 │   ├── scanAuthQueue.ts  # Cron probe: resumes paused_auth orchestrators after auth is restored
@@ -1161,20 +1199,41 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   ├── types.ts        # R2 type definitions
 │   ├── uploadService.ts  # File upload logic
 │   └── index.ts
-├── promotion/          # Scenario promotion scoring module
+├── promotion/          # Vocabulary registry and scenario parsers, nomination collector, Promotion Proposal format, pass decisions and proposal decisions, and the Regression Suite audit
 │   ├── __tests__/      # Vitest unit tests
-│   │   ├── promotionScorer.test.ts
-│   │   ├── promotionStatsLoader.test.ts
-│   │   ├── promotionThreshold.test.ts
+│   │   ├── nominationCollector.test.ts
+│   │   ├── nominationDecline.test.ts
+│   │   ├── perIssueScenarioFiles.test.ts
+│   │   ├── legacy/
+│   │   │   └── proposalBody.legacy.ts  # The base branch's proposalBody.ts, compared with the keyed proposal module
+│   │   ├── promotionDecider.audit.test.ts
+│   │   ├── promotionDecider.test.ts
+│   │   ├── promotionImplementationIssue.test.ts
+│   │   ├── proposalBody.equivalence.test.ts  # Seeded comparison of the proposal module with the base branch's copy
+│   │   ├── proposalBody.keying.test.ts
+│   │   ├── proposalBody.test.ts
+│   │   ├── proposalDecisionRecord.audit.test.ts
+│   │   ├── proposalDecisionRecord.test.ts
+│   │   ├── proposalPassDecision.test.ts
+│   │   ├── regressionAudit.test.ts
+│   │   ├── regressionAuditRemoval.test.ts
 │   │   ├── scenarioParser.test.ts
 │   │   └── vocabularyParser.test.ts
-│   ├── index.ts        # Barrel re-exporting the scorer/threshold/parser/statsLoader surface
-│   ├── promotionScorer.ts     # Scores scenarios against the vocabulary registry
-│   ├── promotionStatsLoader.ts  # Loads and aggregates historical promotion statistics
-│   ├── promotionThreshold.ts  # Computes promotion threshold from historical stats
-│   ├── scenarioParser.ts      # Parses Gherkin .feature files into Scenario objects
+│   ├── index.ts        # Barrel re-exporting the parsers, the nomination collector, the per-issue and regression file readers, the proposal format, the pass decisions, the decider and the Regression Suite audit
+│   ├── nominationCollector.ts  # Pure collector of `@nominated` / `@nomination-declined` Per-Issue Scenarios of merged issues, with their NominationState (collectNominations)
+│   ├── nominationDecline.ts  # Pure decline edit: turns `@nominated` into `@nomination-declined` on the named scenarios, every other byte unchanged (declineNominations)
+│   ├── perIssueScenarioFiles.ts  # Reads the Per-Issue Scenario files of a default-branch checkout (readPerIssueScenarioFiles)
+│   ├── promotionDecider.ts  # Pure ruling on each Promotion Proposal (approve ticked on close-as-completed, decline on not-planned/empty/30-day expiry) and the candidates the Per-Issue Sweep keeps, plus the audit rules: remove the unticked on close-as-completed, change nothing otherwise, never expire
+│   ├── promotionImplementationIssue.ts  # Pure body of the `adw:chore` implementation issue filed for approved candidates, and its marker lookup
+│   ├── proposalBody.ts  # Pure proposal format: builds a body with one checkbox per candidate, keyed by a candidate keying (issue + scenario name for proposals, feature file + scenario name for audits), and reads the ticks back from a hand-edited body; tick = promote (Promotion Proposal) or keep (audit)
+│   ├── proposalDecisionRecord.ts  # Pure decision comment with a hidden marker so each proposal or audit is acted on once, also across cron restarts
+│   ├── proposalPassDecision.ts  # Pure decisions of the weekly pass: whether a proposal may be filed, which Nominations it offers (capped), which candidates the open proposals exempt from the sweep
+│   ├── regressionAudit.ts  # Pure Regression Suite audit: the inventory keyed by feature file and scenario name, the audit issue with its page comments (tick = keep), and the reading of the ticks back
+│   ├── regressionAuditRemoval.ts  # Pure body of the `adw:chore` removal issue filed for an audit's unticked scenarios, and its marker lookup
+│   ├── regressionScenarioFiles.ts  # Reads the Regression Suite's feature files of a default-branch checkout (readRegressionScenarioFiles)
+│   ├── scenarioParser.ts      # Parses Gherkin .feature files into Scenario objects, including scenarios nested in Rule blocks
 │   ├── vocabularyParser.ts    # Parses features/regression/vocabulary.md into VocabularyRegistry
-│   └── types.ts        # Shared types (VocabularyEntry, ScoreResult, PromotionStats, etc.)
+│   └── types.ts        # Shared types (VocabularyEntry, Scenario, Step, etc.)
 ├── proof/              # PR proof publishing module
 │   ├── __tests__/      # Vitest unit tests
 │   │   ├── featureFileReader.test.ts
@@ -1191,6 +1250,7 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   │   ├── proofAssembler.platforms.test.ts
 │   │   ├── proofAssembler.scenarios.test.ts
 │   │   ├── proofAssembler.test.ts
+│   │   ├── proofAssembler.undefinedSteps.test.ts
 │   │   └── proofUploader.test.ts
 │   ├── featureFileReader.ts    # Reads a per-issue `.feature` file for the proof assembler
 │   ├── featureScenarioIndex.ts # Indexes a feature file's scenarios so proof images can be matched to them
@@ -1219,6 +1279,7 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 ├── adwUpgrade.tsx         # Framework upgrade orchestrator — regenerates .adw/ when hash drifts; opened as winner of upgradeClaim; exempt from initializeWorkflow(). main() builds one buildLaunchBoundary() and exported buildDefaultUpgradeDeps(providers, gitCtx) sources every forge dep (labels, comments, PR create/merge, board move) from it — the ad-hoc createGitHubCodeHost(repoId) construction and the six direct GitContext forge-semantic calls are gone (#796)
 ├── adwBuildHelpers.ts
 ├── adwClearComments.tsx
+├── adwRegressionAudit.tsx  # Hand-started Regression Suite audit of one repository (`--target-repo owner/repo`, default ADW's own): files one `adw:none` audit issue; exits 0 only when it was filed with every page
 ├── adwDocument.tsx
 ├── adwPatch.tsx
 ├── adwPlan.tsx
@@ -1298,7 +1359,7 @@ test/                   # Integration test infrastructure
 │   │   │   ├── result-message.jsonl
 │   │   │   ├── result-rate-limited.jsonl
 │   │   │   └── system-message.jsonl
-│   │   ├── manifests/  # Named scenario manifests for stub sequencing (adw-sdlc, adw-init, adw-upgrade, review, pr-review, promotion-threshold, scenario-writer, surface-* phases, rate-limit-pause-resume, diff-verdict, adw-sdlc-post-merge-retry)
+│   │   ├── manifests/  # Named scenario manifests for stub sequencing (adw-sdlc, adw-init, adw-upgrade, review, pr-review, scenario-writer, surface-* phases, rate-limit-pause-resume, diff-verdict, adw-sdlc-post-merge-retry)
 │   │   └── payloads/   # Canned agent payloads (plan, build, review, issue classification)
 │   └── python-app/     # Fixture target repo for Python app (behave/pytest-bdd BDD scenario testing: app.py, features/, tests/)
 ├── mocks/              # Mock implementations
@@ -1343,9 +1404,6 @@ test/                   # Integration test infrastructure
 ├── tsconfig.json       # TypeScript config for test infrastructure
 └── .dockerignore       # Files excluded from Docker build context
 app_docs/               # Generated feature documentation
-docs/                   # Design records
-├── adr/                # Architecture decision records, one per design decision (index in README.md)
-└── prd/                # Product requirement documents
 bun.lock                # Bun lockfile
 eslint.config.js        # ESLint configuration
 cucumber.js             # Cucumber.js configuration
@@ -1360,20 +1418,21 @@ features/               # BDD feature files (Gherkin .feature)
 │   ├── hashing/        # Regression scenarios covering framework content hashing (#537)
 │   ├── labels/         # Regression scenarios covering ADW labels (#932): adw:none starting no run on any spawn path, conflicting classification labels, the label catalogue a repository's cron provisions at start, and routing a major-upgrade issue by its label
 │   ├── merge/          # Regression scenarios covering adwMerge's merge loop: a refusal GitHub gives while the local merge check finds the branch clean is treated as stale and the merge asked again after 3, 6, 12 and 24 seconds without "/resolve_conflict"; a branch in conflict, even one that a commit landing on the base branch after the push puts in conflict, goes through "/resolve_conflict" and its merge commit is pushed before GitHub is asked again; the "ADW Merge Blocked" comment says how many merge attempts there were, whether conflict resolution ran, what the local merge check found and the last error; and adwMerge saves its output in logs/<adwId>/merge.log; and regression scenarios covering adwMerge re-running `@regression` and the issue's scenarios on the branch merged with the base before it merges: merging once both pass, no re-run for a branch already on the base's tip or for a repository without scenarios, a second re-run after a conflict lands mid-merge, the `human_gated` park for `post_merge_bdd_red` and its "ADW Parked" comment, and `## Retry` resuming it under the same adwId (#1101)
-│   ├── mobile/         # Regression scenarios covering "mobile:kotlincm" repositories: the framework upgrade keeping a hand-set application type and device sources, a bootstrap issue's baseline passing with no Gradle build yet, the step-definition generator's device instructions, the "## Run Tests" command gathering each module's JUnit reports, and the scenario phase running each tag through the ":scenarios" Gradle module and giving the proof each platform's screenshots (#1044)
+│   ├── mobile/         # Regression scenarios covering "mobile:kotlincm" repositories: the framework upgrade keeping a hand-set application type and device sources, a bootstrap issue's baseline passing with no Gradle build yet, the "## Run Tests" command gathering each module's JUnit reports, and the scenario phase running each tag through the ":scenarios" Gradle module and giving the proof each platform's screenshots (#1044)
 │   ├── multilang/      # Regression scenario covering the Python fixture repo end-to-end
 │   ├── pause-queue/    # Regression scenarios covering the rate-limit probe's verdict, its parity with the agents' rate-limit detector and a limited probe never counting toward eviction (#902), the pause queue's reset-time wait, decider, eviction (#910), ownership and remove-before-spawn resume (#911)
 │   ├── plan-commit/    # Regression scenarios covering the plan staying in the worktree: the plan phase adds no commit and no commit on the branch touches `specs/` (#930); worktree setup has git ignore `specs/` through the tracked `.gitignore`, once, leaving a `.gitignore` the branch already carries as it is; the plan phase leaves every other change uncommitted, even under `.claude/` and `.adw/`; and a full adwSdlc run posts no "Committing Plan" comment (#1077)
 │   ├── planner/        # Regression scenarios covering the planner of an issue in a target repository: it runs the framework checkout's current "/feature", "/bug" or "/chore" planning command from the copy worktree setup puts in the worktree, even when the branch tracks an older copy, and is handed the issue's number, adwId, title and body; and the planning command ADW ships tells the planner of a port that must not change behaviour to add a behavioural equivalence step whose comparison is a validation command, without forcing one on an issue that changes behaviour (#1104)
-│   ├── playwright/     # Regression scenarios covering web repositories running their Gherkin on ADW's Playwright project: the framework upgrade installing it in features/ byte-identical to its template (beside the repository's own e2e setup, never for cli), the scenario test phase running npx bddgen then npx playwright test with the dev server's address and ADW's report and proof paths, the step-definition phase's runner mode, and a fresh web repository's real run (#992)
+│   ├── playwright/     # Regression scenarios covering web repositories running their Gherkin on ADW's Playwright project: the framework upgrade installing it in features/ byte-identical to its template (beside the repository's own e2e setup, never for cli), the scenario test phase running npx bddgen then npx playwright test with the dev server's address and ADW's report and proof paths, and a fresh web repository's real run (#992)
 │   ├── proof/          # Regression scenarios covering the scenario proof and the BDD Proof comment of a tag whose scenario runner writes no JUnit report to ADW_JUNIT_REPORT_PATH: the tag still passes or fails on its exit code, the comment shows "no report" and says the counts are unavailable instead of "0 passed, 0 failed", the comment and the tag's proof section warn that it passed on the exit code only, a report with no test case still fails as a blocker, and a run with a report is shown as before (#1102)
 │   ├── rate-limit/     # Regression scenarios covering rate-limit detection — the limit type and reset time carried from the stream parser through the rate-limit error to the pause-queue probe, which classifies documented signals only (#907) — and the in-process wait for a five-hour rate limit: the wait policy, the announced waits, liveness while waiting, and the pause-path fallback (#912)
+│   ├── resume/         # Regression scenario covering a workflow resumed after its worktree was removed: it parks as `worktree_lost` instead of re-running the planner (#1078)
 │   ├── retry-directive/  # Regression scenarios covering the ## Retry directive: reviving a workflow stranded in the paused stage, while paused_auth, running, finished and human-gated stages behave as before (#908)
 │   ├── review/         # Regression scenarios covering the review comment on the issue: it shows the screenshots of the proof run the review judged, each embedded from the URL its upload returned, on a passing and a failing review, and a screenshot never decides or blocks the review (#937)
-│   ├── smoke/          # High-level smoke scenarios (cron spawn, SDLC, cancel, chore, pause, promotion threshold auto-ramp)
+│   ├── smoke/          # High-level smoke scenarios (cron spawn, SDLC, cancel, chore, pause)
 │   ├── spawn-lock/     # Regression scenarios covering an orchestrator that finds an issue's spawn lock held by another live process: it exits 0 without running a phase, logs the pid that holds the lock, and leaves the top-level state and the workflow's resume attempts as the holder recorded them; and the cron launching no second orchestrator for a timed-out workflow whose relaunched orchestrator is still starting up, relaunching it once that orchestrator has exited without spending a resume attempt on it (#1105)
 │   ├── step_definitions/  # Typed Given/When/Then steps and RegressionWorld for regression scenarios
-│   ├── support/        # Cucumber hooks and the in-process phase harness (phaseRun, phaseConfig, fixtureWorktree, claudeCliStub, mockForgeProviders, cleanup) that runs a single phase against stubs for the surface rows; launchRecorder.ts, the shared bunx PATH shadow that records each launch's argv; and the hermetic subprocess harness (subprocessHarness, subprocessRun, subprocessDrivers, harnessOrchestrators, forgeShadow, fixtureTargetRepo, webhookTarget, promotionFixtures, seededRecords) that runs the init, merge, patch, cron, cancel-directive and promotion-sweep rows as real child processes against stand-ins; standInDevices.ts, the stand-in for the host's device tools (avdmanager, emulator, adb, xcrun simctl) that the real device lifecycle runs over in the scenarios that run the scenario test phase on a repository with platforms, and that answers like a host whose devices do not boot or whose tools are not installed when a scenario says so; gherkinTags.ts parses scenario tags for the harness
+│   ├── support/        # Cucumber hooks and the in-process phase harness (phaseRun, phaseConfig, fixtureWorktree, claudeCliStub, mockForgeProviders, cleanup) that runs a single phase against stubs for the surface rows; launchRecorder.ts, the shared bunx PATH shadow that records each launch's argv; and the hermetic subprocess harness (subprocessHarness, subprocessRun, subprocessDrivers, harnessOrchestrators, forgeShadow, fixtureTargetRepo, webhookTarget, seededRecords) that runs the init, merge, patch, cron and cancel-directive rows as real child processes against stand-ins; standInDevices.ts, the stand-in for the host's device tools (avdmanager, emulator, adb, xcrun simctl) that the real device lifecycle runs over in the scenarios that run the scenario test phase on a repository with platforms, and that answers like a host whose devices do not boot or whose tools are not installed when a scenario says so
 │   ├── surfaces/       # Per-phase surface scenarios (row-01 through row-35, gap at row-28, covering every orchestrator phase)
 │   ├── takeover/       # Regression scenarios covering the cron taking over a workflow whose orchestrator died in starting or in a running stage under its adwId, a live orchestrator never killed, reset or doubled, a spawn lock the cron itself left behind, and an orchestrator logging the error that stopped its startup (#959)
 │   ├── upgrade/        # Regression scenario covering the framework self-upgrade path (#729)

@@ -9,23 +9,22 @@ NODE_OPTIONS="--import tsx" bunx cucumber-js --tags "@{tag}"
 ## Run Regression Scenarios
 NODE_OPTIONS="--import tsx" bunx cucumber-js --tags "@regression"
 
-<!-- The three optional sections below activate the regression-suite contract for repos that
-     opt in. Target repos that omit them keep current free-form behaviour: scenario_writer
-     places files wherever it likes, and auto-promotes @regression freely. When all three
-     are present, scenario_writer routes per-issue output to Per-Issue Scenario Directory,
-     never auto-promotes (human decision only), and generate_step_definitions validates
-     every step phrase against the Vocabulary Registry. -->
+<!-- The three optional sections below place the scenario agent's output and name the Regression Suite's
+     phrase registry. Without ## Per-Issue Scenario Directory, scenario_writer writes per-issue scenarios to
+     ## Scenario Directory. No agent adds or removes @regression: the Regression Suite changes only by a
+     Promotion a human decides. The Vocabulary Registry binds the Regression Suite only; per-issue scenarios
+     are phrased freely and never checked against it. -->
 
 ## Per-Issue Scenario Directory
 <!-- Consumed by scenario_writer. Absent → falls back to ## Scenario Directory. -->
 features/per-issue/
 
 ## Regression Scenario Directory
-<!-- Consumed by scenario_writer. When set, the @regression sweep step is skipped. -->
+<!-- The Regression Suite's directory. scenario_writer never writes into it. -->
 features/regression/
 
 ## Vocabulary Registry
-<!-- Consumed by generate_step_definitions. When set, step phrases must be registered. -->
+<!-- The Regression Suite's phrase registry: it binds the Regression Suite only. Per-issue scenarios are not checked against it. -->
 features/regression/vocabulary.md
 
 ## BDD Framework
@@ -33,3 +32,11 @@ cucumber-js
 
 ## Step Def Directory
 features/step_definitions
+
+## Real Boundaries
+<!-- Consumed by scenario_writer, the reviewer and the scenario test phase. One top-level entry per Real Boundary:
+     - `<name>` — <what the boundary is and how a scenario drives it>
+     with <name> in lowercase letters, digits and hyphens. Every scenario tagged @adw-{issue} carries the tag
+     @boundary-<name> of the boundary it drives; a missing tag, or one whose name is not listed here, fails the
+     scenario test phase. Absent section → the check is skipped. -->
+- `subprocess` — a real ADW process (an orchestrator, the workflow-init driver or a cron trigger) started as a child process through the hermetic subprocess harness

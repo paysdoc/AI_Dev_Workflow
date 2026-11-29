@@ -22,7 +22,6 @@ export {
   handlePRReviewWorkflowError,
 } from './prReviewCompletion';
 export { executeScenarioPhase } from './scenarioPhase';
-export { executeStepDefPhase } from './stepDefPhase';
 export { executeInstallPhase, extractInstallContext } from './installPhase';
 export { executeAutoMergePhase } from './autoMergePhase';
 export { executeDiffEvaluationPhase, type DiffEvaluationPhaseResult } from './diffEvaluationPhase';
@@ -54,4 +53,3 @@ export { executeDepauditSetup, type DepauditSetupResult, type DepauditSetupDeps 
 export { acquireOrchestratorLock, releaseOrchestratorLock, runWithOrchestratorLifecycle, runWithRawOrchestratorLifecycle } from './orchestratorLock';
 export { reportStackCoherence } from './stackCoherenceReporter';
 export { executeProofPublishPhase } from './proofPublishPhase';
-export { executePromotionRotAdvisory } from './promotionRotAdvisory';

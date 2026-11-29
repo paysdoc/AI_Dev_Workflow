@@ -33,7 +33,6 @@ export const SLASH_COMMAND_MODEL_MAP: Record<SlashCommand, ModelTier> = {
   '/extract_dependencies': 'haiku',
   '/adw_init': 'sonnet',
   '/scenario_writer': 'opus',
-  '/generate_step_definitions': 'sonnet',
   // no downgrade
   '/validate_plan_scenarios': 'opus',
   '/resolve_plan_scenarios': 'opus',
@@ -45,6 +44,7 @@ export const SLASH_COMMAND_MODEL_MAP: Record<SlashCommand, ModelTier> = {
   '/diff_evaluator': 'haiku',
   '/refactor': 'sonnet',
   '/promote_regression_vocabulary': 'sonnet',
+  '/audit_regression_suite': 'sonnet',
   '/correct_output': 'haiku',
 };
 
@@ -72,7 +72,6 @@ export const SLASH_COMMAND_MODEL_MAP_FAST: Record<SlashCommand, ModelTier> = {
   '/extract_dependencies': 'haiku',
   '/adw_init': 'haiku',
   '/scenario_writer': 'sonnet',
-  '/generate_step_definitions': 'sonnet',
   // no downgrade
   '/validate_plan_scenarios': 'opus',
   '/resolve_plan_scenarios': 'opus',
@@ -84,6 +83,7 @@ export const SLASH_COMMAND_MODEL_MAP_FAST: Record<SlashCommand, ModelTier> = {
   '/diff_evaluator': 'haiku',
   '/refactor': 'sonnet',
   '/promote_regression_vocabulary': 'haiku',
+  '/audit_regression_suite': 'sonnet',
   '/correct_output': 'haiku',
 };
 
@@ -120,7 +120,6 @@ export const SLASH_COMMAND_EFFORT_MAP: Record<SlashCommand, ReasoningEffort | un
   '/extract_dependencies': undefined,
   '/adw_init': 'medium',
   '/scenario_writer': 'max',
-  '/generate_step_definitions': 'max',
   // no downgrade
   '/validate_plan_scenarios': 'high',
   '/resolve_plan_scenarios': 'max',
@@ -131,6 +130,7 @@ export const SLASH_COMMAND_EFFORT_MAP: Record<SlashCommand, ReasoningEffort | un
   '/diff_evaluator': undefined,
   '/refactor': 'high',
   '/promote_regression_vocabulary': 'medium',
+  '/audit_regression_suite': 'high',
   '/correct_output': undefined,
 };
 
@@ -158,7 +158,6 @@ export const SLASH_COMMAND_EFFORT_MAP_FAST: Record<SlashCommand, ReasoningEffort
   '/extract_dependencies': undefined,
   '/adw_init': undefined,
   '/scenario_writer': 'medium',
-  '/generate_step_definitions': 'low',
   // no downgrade
   '/validate_plan_scenarios': 'high',
   '/resolve_plan_scenarios': 'high',
@@ -168,6 +167,7 @@ export const SLASH_COMMAND_EFFORT_MAP_FAST: Record<SlashCommand, ReasoningEffort
   '/diff_evaluator': undefined,
   '/refactor': 'high',
   '/promote_regression_vocabulary': undefined,
+  '/audit_regression_suite': 'medium',
   '/correct_output': undefined,
 };
 

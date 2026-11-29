@@ -214,7 +214,7 @@ bunx tsx adws/adwPatch.tsx <issueNumber> [adw-id] [--cwd <path>]
 ### Orchestrator Scripts
 
 #### adwPlanBuild.tsx - Plan + Build
-Combines planning, plan validation, and implementation phases.
+Runs the baseline gate, install, planning, building, unit tests and PR creation. It writes no scenarios and runs no plan/scenario alignment.
 
 **Usage:**
 ```bash
@@ -231,9 +231,10 @@ bunx tsx adws/adwPlanBuildTest.tsx <issueNumber> [adw-id]
 
 **Phases:**
 1. Planning (creates implementation spec)
-2. Plan Validation (aligns plan with BDD scenarios)
-3. Building (implements solution)
-4. Testing (runs test suite, auto-fixes failures)
+2. Building (implements solution)
+3. Unit tests with the static checks (auto-fixes failures)
+4. Scenario test-and-fix loop (runs `@regression` and the issue's own scenarios, if any, auto-fixes failures; this orchestrator writes no scenarios)
+5. PR creation and proof publish
 
 #### adwPlanBuildTestReview.tsx - Plan + Build + Test + Review
 Complete pipeline with quality review.
@@ -244,8 +245,8 @@ bunx tsx adws/adwPlanBuildTestReview.tsx <issueNumber> [adw-id]
 ```
 
 **Phases:**
-1. Planning (creates implementation spec)
-2. Plan Validation (aligns plan with BDD scenarios)
+1. Planning (creates implementation spec), in parallel with scenario writing (writes the issue's BDD scenarios)
+2. Plan/scenario Alignment (reconciles the plan with the scenarios in a single pass)
 3. Building (implements solution)
 4. Testing (ensures functionality)
 5. Review (validates against spec, auto-fixes issues)
@@ -259,14 +260,13 @@ bunx tsx adws/adwPlanBuildReview.tsx <issueNumber> [adw-id]
 ```
 
 **Phases:**
-1. Planning (creates implementation spec)
-2. Plan Validation (aligns plan with BDD scenarios)
-3. Building (implements solution)
-4. Step definitions (writes the steps the scenarios need)
-5. Unit tests with the static checks (auto-fixes failures)
-6. Scenario test-and-fix loop (runs `@regression` and the issue's own scenarios, auto-fixes failures)
-7. Review (judges the change against the issue and its evidence, auto-fixes blockers)
-8. PR creation
+1. Planning (creates implementation spec), in parallel with scenario writing (writes the issue's BDD scenarios)
+2. Plan/scenario Alignment (reconciles the plan with the scenarios in a single pass)
+3. Building (implements solution; the build agent also writes the step definitions the scenarios need)
+4. Unit tests with the static checks (auto-fixes failures)
+5. Scenario test-and-fix loop (runs `@regression` and the issue's own scenarios, auto-fixes failures)
+6. Review (judges the change against the issue and its evidence, auto-fixes blockers)
+7. PR creation
 
 **Note:** The review runs nothing: the machine gates have decided the checks before it is called, and a gate that cannot be made green ends the run with an error, no review and no pull request. The review judges what a machine cannot: scope, scenario fidelity, the per-issue images of a `web` repository, the coding guidelines and the guidance for the application type.
 
@@ -345,12 +345,13 @@ bunx tsx adws/adwSdlc.tsx <issueNumber> [adw-id]
 
 **Phases:**
 1. **Plan**: Creates detailed implementation spec
-2. **Plan Validation**: Aligns plan with BDD scenarios (graceful skip if none found)
-3. **Build**: Implements the solution
-4. **Test**: Runs comprehensive test suite
-5. **PR**: Creates pull request
+2. **Scenarios**: Writes the issue's BDD scenarios in parallel with Plan, one per acceptance criterion observable at a Real Boundary; writes none, and says why, when the issue has no behaviour at a Real Boundary
+3. **Alignment**: Reconciles the plan with the scenarios in a single pass, recording unresolvable conflicts as warnings
+4. **Build**: Implements the solution
+5. **Test**: Runs comprehensive test suite
 6. **Review**: Validates implementation vs spec
 7. **Document**: Generates technical and user docs (includes review screenshots)
+8. **PR**: Creates pull request
 
 **Output:**
 - Feature implementation
@@ -490,12 +491,11 @@ bunx tsx adws/triggers/trigger_webhook.ts
    - File modifications
    - Testing requirements
 
-3. **Plan Validation**: `validationAgent` compares plan against BDD scenarios:
-   - Discovers `.feature` files tagged `@adw-{issueNumber}`
-   - Compares plan behaviors against scenario coverage
-   - If mismatches found, `resolutionAgent` reconciles using the issue as truth
-   - Retries up to `MAX_VALIDATION_RETRY_ATTEMPTS` times
-   - Gracefully skips if no tagged scenario files are found
+3. **Scenarios and Alignment**: in the orchestrators that write scenarios (`adwSdlc`, `adwPlanBuildReview`, `adwPlanBuildTestReview`), the Scenario phase runs `/scenario_writer` in parallel with planning, then `alignmentAgent` reconciles the two:
+   - Writes one scenario per acceptance criterion observable at a Real Boundary declared under `## Real Boundaries` in `.adw/scenarios.md`, tagged `@adw-{issueNumber}` and `@boundary-<name>`
+   - Writes none, and states why, when the issue has no behaviour at a Real Boundary
+   - Alignment reads the plan and the scenarios in a single pass and records what it cannot reconcile as warnings instead of halting the workflow
+   - Alignment is skipped when no tagged scenario files are found
 
 4. **Implementation**: `buildAgent` executes the plan:
    - Analyzes codebase
@@ -677,8 +677,8 @@ app_docs/                         # Generated documentation
 - `claudeAgent.ts` - Claude Code CLI integration and process spawning
 - `agentProcessHandler.ts` - Agent process lifecycle management (extracted from claudeAgent)
 - `planAgent.ts` - Planning agent implementation
-- `validationAgent.ts` - Validation agent: compares plan behaviors against BDD scenario coverage; outputs structured JSON with aligned/mismatches/summary
-- `resolutionAgent.ts` - Resolution agent: reconciles plan/scenario mismatches using the GitHub issue as sole source of truth
+- `validationAgent.ts` - Validation agent: compares plan behaviors against BDD scenario coverage; outputs structured JSON with aligned/mismatches/summary (not run by any orchestrator; Alignment replaced it)
+- `resolutionAgent.ts` - Resolution agent: reconciles plan/scenario mismatches using the GitHub issue as sole source of truth (not run by any orchestrator; Alignment replaced it)
 - `buildAgent.ts` - Build/implementation agent
 - `testAgent.ts` - Testing agent with retry coordination
 - `reviewAgent.ts` - Review agent
@@ -730,7 +730,7 @@ app_docs/                         # Generated documentation
 **Phases** (`phases/`):
 - `autoMergePhase.ts` - Auto-approve and merge PR after review passes (non-fatal, last phase in review orchestrators)
 - `planPhase.ts` - Planning phase implementation
-- `planValidationPhase.ts` - Plan validation phase implementation (compares plan against BDD scenarios)
+- `planValidationPhase.ts` - Plan validation phase implementation (compares plan against BDD scenarios; not run by any orchestrator; Alignment replaced it)
 - `buildPhase.ts` - Build phase implementation
 - `scenarioTestPhase.ts` - BDD scenario test phase (runs `@adw-{issueNumber}` and `@regression` scenarios under the dev server the repository declares; a server that does not start is a failed review, and no scenario runs)
 - `declaredDevServer.ts` - The dev server a repository declares in its raw `.adw/commands.md`, read the same way for the baseline and the scenario phase
@@ -761,6 +761,7 @@ All orchestrators use shared CLI utilities from `core/orchestratorCli.ts` and co
 - `adwPlanBuildTestReview.tsx` - Plan + build + test + review orchestration
 - `adwSdlc.tsx` - Full SDLC orchestration (plan + build + test + review + document)
 - `adwClearComments.tsx` - Clear ADW comments from GitHub issues
+- `adwRegressionAudit.tsx` - File a one-off Regression Suite audit issue for a repository
 
 **R2** (`r2/`):
 - `r2Client.ts` - Cloudflare R2 client factory
@@ -905,7 +906,7 @@ The scenario phase takes its runner from the application type's profile (`adws/c
 - gives each tag its own `ADW_PROOF_DIR` inside the proof's artifacts directory, because Playwright empties its output directory at the start of every run;
 - reads step definitions from `features/steps/` (`.ts`).
 
-The unit-test phase installs the project the same way before the static checks, since the repository's own type check or lint may cover `features/**`. `generate_step_definitions` receives the runner mode (`adw_playwright`) and writes `createBdd()` steps from `playwright-bdd` that take the `page` fixture; the configuration takes an end-state screenshot of every scenario that uses `page`.
+The unit-test phase installs the project the same way before the static checks, since the repository's own type check or lint may cover `features/**`. The build agent writes `createBdd()` steps from `playwright-bdd` that take the `page` fixture (see `.claude/skills/implement-tdd/step-definitions.md`); the configuration takes an end-state screenshot of every scenario that uses `page`.
 
 `cli` repositories are unchanged: the scenario phase runs `.adw/commands.md`'s command, with the step-definition directory and extensions `.adw/scenarios.md` names, and `ADW_PROOF_DIR` as before. The one difference is the extra `ADW_APPLICATION_URL` variable.
 
@@ -921,7 +922,10 @@ The same scenario commands can also be specified in `.adw/commands.md` for use b
 **Tagging conventions:**
 
 - `@adw-{issueNumber}` — marks scenarios created, modified, or flagged as relevant for a specific GitHub issue (e.g., `@adw-164`)
-- `@regression` — marks scenarios that form the regression safety net; maintained over time by the Scenario Planner Agent
+- `@regression` — marks the Regression Suite. A scenario joins it only through the implementation issue ADW files for a Promotion Proposal closed as completed, and leaves it through the removal issue of a Regression Suite audit; the scenario agent never adds or removes the tag
+- `@boundary-<name>` — names the declared Real Boundary a scenario drives, an entry under `## Real Boundaries` in `.adw/scenarios.md` (`@boundary-subprocess` in ADW's own repository); the scenario test phase fails an `@adw-{issueNumber}` scenario whose boundary tag is missing or names no declared boundary
+- `@nominated` — the scenario agent's Nomination of a scenario it wrote for the issue, as a candidate for the Regression Suite: at most one per issue, and none by default
+- `@nomination-declined` — a nominated scenario the owner declined; it is never nominated again
 
 **Scenario format — always Gherkin:**
 

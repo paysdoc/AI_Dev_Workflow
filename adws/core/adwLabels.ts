@@ -7,8 +7,8 @@ export const ADW_UNVERIFIED_LABEL = 'adw:unverified';
 export const ADW_BLOCKED_LABEL = 'adw:blocked';
 
 /**
- * Scenario promotion candidate marker — reconciliation key for the promotion
- * sweep (`Promotes: feature-N` linkage) and the scenario-authoring skip-flag.
+ * Marks the implementation issue that moves the approved scenarios of a Promotion Proposal into the Regression Suite: it
+ * skips scenario writing and is reviewed as a promotion.
  * Deliberately kept OUT of `ADW_CLASSIFICATION_LABELS` (must stay invisible to
  * `readAdwLabelNames` / `LABEL_TO_COMMAND` routing) and out of
  * `ADW_LABEL_DEFINITIONS` (keeps `ensureAdwLabelsExist` scoped to the six adw:*
@@ -16,15 +16,31 @@ export const ADW_BLOCKED_LABEL = 'adw:blocked';
  */
 export const ADW_REGRESSION_PROMOTION_LABEL = 'regression-promotion';
 
+/** `regression-promotion` comes last: ADW treats an implementation issue as filed only once that label is on it. */
+export const PROMOTION_IMPLEMENTATION_LABELS = ['adw:chore', ADW_REGRESSION_PROMOTION_LABEL] as const;
+
 /**
- * Gates the promotion-only rot/reuse advisory step. Detection keys
- * off the *issue* label, not a PR-label fetch — promotion issues carry
- * `regression-promotion` (`buildPromotionIssue`), and that label is already on
- * `config.issue.labels` with no extra I/O.
+ * Detection keys off the *issue* label, not a PR-label fetch — a promotion implementation issue
+ * carries `regression-promotion`, and that label is already on `config.issue.labels` with no extra I/O.
  */
 export function hasRegressionPromotionLabel(labels: readonly string[]): boolean {
   return labels.includes(ADW_REGRESSION_PROMOTION_LABEL);
 }
+
+/**
+ * Identifies a Promotion Proposal, which also carries `adw:none`. Kept out of `ADW_CLASSIFICATION_LABELS` and
+ * `ADW_LABEL_DEFINITIONS` like `regression-promotion`: it never routes, and the forge creates it the first time it is applied.
+ */
+export const ADW_PROMOTION_PROPOSAL_LABEL = 'promotion-proposal';
+
+/** Identifies a Regression Suite audit, which also carries `adw:none`. Kept out of both catalogues, like `promotion-proposal`. */
+export const ADW_REGRESSION_AUDIT_LABEL = 'regression-audit';
+
+/** Marks the removal chore filed for a decided Regression Suite audit. Kept out of both catalogues, like `regression-promotion`. */
+export const ADW_REGRESSION_AUDIT_REMOVAL_LABEL = 'regression-audit-removal';
+
+/** `regression-audit-removal` comes last: ADW treats a removal issue as filed only once that label is on it. */
+export const REGRESSION_AUDIT_REMOVAL_LABELS = ['adw:chore', ADW_REGRESSION_AUDIT_REMOVAL_LABEL] as const;
 
 export const ADW_CLASSIFICATION_LABELS = {
   'adw:chore':     '/chore',
@@ -54,7 +70,25 @@ export const ADW_LABEL_DEFINITIONS: readonly AdwLabelDefinition[] = [
 export const REGRESSION_PROMOTION_LABEL_DEFINITION: AdwLabelDefinition = {
   name: ADW_REGRESSION_PROMOTION_LABEL,
   color: 'c5def5',
-  description: 'Scenario promotion candidate (reconciliation key + authoring skip-flag)',
+  description: 'Moves the approved scenarios of a Promotion Proposal into the Regression Suite',
+};
+
+export const PROMOTION_PROPOSAL_LABEL_DEFINITION: AdwLabelDefinition = {
+  name: ADW_PROMOTION_PROPOSAL_LABEL,
+  color: 'd4c5f9',
+  description: 'Promotion Proposal: the owner decides it; ADW never works it',
+};
+
+export const REGRESSION_AUDIT_LABEL_DEFINITION: AdwLabelDefinition = {
+  name: ADW_REGRESSION_AUDIT_LABEL,
+  color: 'f9d0c4',
+  description: 'Regression Suite audit: the owner decides it; ADW never works it',
+};
+
+export const REGRESSION_AUDIT_REMOVAL_LABEL_DEFINITION: AdwLabelDefinition = {
+  name: ADW_REGRESSION_AUDIT_REMOVAL_LABEL,
+  color: 'bfd4f2',
+  description: 'Removes the scenarios the owner unticked in a Regression Suite audit',
 };
 
 export interface AdwLabelReading {
@@ -119,7 +153,13 @@ export function shouldSkipScenarioAuthoring(labels: readonly string[]): boolean 
 
 /** Catalogue lookup with the `ededed`/"ADW label" fallback for a name outside the catalogue. */
 export function resolveAdwLabelDefinition(label: string): AdwLabelDefinition {
-  return [...ADW_LABEL_DEFINITIONS, REGRESSION_PROMOTION_LABEL_DEFINITION].find(d => d.name === label)
+  return [
+    ...ADW_LABEL_DEFINITIONS,
+    REGRESSION_PROMOTION_LABEL_DEFINITION,
+    PROMOTION_PROPOSAL_LABEL_DEFINITION,
+    REGRESSION_AUDIT_LABEL_DEFINITION,
+    REGRESSION_AUDIT_REMOVAL_LABEL_DEFINITION,
+  ].find(d => d.name === label)
     ?? { name: label, color: 'ededed', description: 'ADW label' };
 }
 

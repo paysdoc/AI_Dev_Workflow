@@ -1,5 +1,9 @@
 # Regression Vocabulary Registry
 
+## Scope
+
+This registry binds the Regression Suite only: the scenarios tagged `@regression`. A Per-Issue Scenario is phrased in its issue's own terms and is never checked against it. When a scenario is promoted into the Regression Suite, its steps are reworded to these phrases, and a new phrase is registered only when none of these fits.
+
 ## Rot-Detection Rubric
 
 A vocabulary phrase is valid for `@regression` use **only when it asserts an observable system
@@ -42,6 +46,8 @@ Scenarios in this repo can assert against the following observable surfaces:
    interactions recorded in `RegressionWorld`. Assert against the recorded sequence without
    running any subprocess.
 
+Only the subprocess pattern drives ADW's Real Boundary, the `subprocess` entry under `## Real Boundaries` in `.adw/scenarios.md`. The phase-import and mock-query patterns run inside the test process: the phrases registered with them, and the scenarios that use those phrases, stay as they are and are not migrated, but no new phrase is registered for either.
+
 ---
 
 ## Given — Mock Setup
@@ -61,10 +67,6 @@ Scenarios in this repo can assert against the following observable surfaces:
 | G11 | `the worktree for adwId {string} is initialised at branch {string}` | Materialises `test/fixtures/cli-tool/` as a git repository in a temp directory under `os.tmpdir()` whose name carries the adwId: a `.gitignore` for the stub's marker, payload and invocation files, `git init -b main`, one commit under the harness identity, a bare clone of it as `origin`, fetched so `refs/remotes/origin/main` exists, and the branch checked out. Every git call uses `REAL_GIT_PATH` when set, since under the hooks the git-mock turns `clone` and `fetch` into no-ops. Registers the worktree in World, and its removal on World's cleanup list, which the `@regression` After hook runs | phase-import | worktree artefact |
 | G12 | `the mock GitHub API is configured to accept label applications` | Seeds mock-server state so POST /repos/.../issues/:n/labels returns 200 and records the call | mock-query | mock server state |
 | G13 | `a per-issue feature file at {string} is seeded into the worktree for adwId {string} from fixture {string}` | Copies the named fixture (`test/fixtures/scenarios/promotion/<file>`) into the test worktree at the supplied path | subprocess | worktree artefact |
-| G14 | `the seeded scenario in {string} in the worktree for adwId {string} is pre-tagged with "@promotion-suggested-" dated today` | Inserts `@promotion-suggested-<today>` into the tag block above the (single) seeded scenario header | subprocess | worktree artefact |
-| G15 | `the seeded scenario in {string} in the worktree for adwId {string} is pre-tagged with "@promotion-suggested-" dated {int} days ago` | Inserts `@promotion-suggested-<today − N days>` into the tag block above the (single) seeded scenario header | subprocess | worktree artefact |
-| G16 | `the seeded scenario named {string} in {string} in the worktree for adwId {string} is pre-tagged with "@promotion-suggested-" dated today` | For multi-scenario files: targets the scenario whose `Scenario:` line matches the given name and inserts `@promotion-suggested-<today>` | subprocess | worktree artefact |
-| G17 | `the seeded scenario named {string} in {string} in the worktree for adwId {string} is pre-tagged with "@promotion-suggested-" dated {int} days ago` | Multi-scenario variant for N-days-ago pre-tagging | subprocess | worktree artefact |
 | G18 | `the ADW codebase is checked out` | Background no-op; codebase is always present in the test environment. Defined in `features/regression/step_definitions/givenSteps.ts`. | mock-query | test environment state |
 | G19 | `the cron is polling the target repository {string} from a host checked out at {string}` | Builds the handling cron's own launch inputs for the named target repository: its `--target-repo` args (`buildCronTargetRepoArgs`) and a launch boundary for it (`buildLaunchBoundary`), which W-RD1 hands to the Retry handler. The host is the ADW checkout the scenario runs in, so its repository needs no setup. Defined in `features/regression/step_definitions/feature-908.steps.ts` | phase-import | handler input (SUT input) |
 | G20 | `a workflow for issue {int} is paused in the rate-limit queue for the target repository {string}` | Seeds a pause-queue entry for the target repo with the given issue number | mock-query / subprocess | pause-queue state artefact |
@@ -81,7 +83,7 @@ Scenarios in this repo can assert against the following observable surfaces:
 
 | # | Phrase | Semantics | Pattern | Assertion target |
 |---|--------|-----------|---------|-----------------|
-| W1 | `the {string} orchestrator is invoked with adwId {string} and issue {int}` | Runs the named orchestrator as a child process through the hermetic subprocess harness (see "Smoke processes"), against the `acme/widgets` workspace the harness lays out under a temporary `TARGET_REPOS_DIR`, with `--issue-type`, `--target-repo` and `--clone-url`. The name is one of `sdlc`, `chore`, `plan`, `build`, `test`, `patch`, `merge`, `document`, `pr-review` or `promotion-sweep`; any other name (there is no `review` and no `init`) fails the step, listing them. Records the exit code and the output, then replays the child's GitHub writes against the mock. `promotion-sweep` has no workflow and no worktree of its own and acts on the workspace itself, so the step registers the workspace as the worktree of the adwId, which T18 and T19 read, and has the `gh` shadow land the pull requests the sweep merges on the workspace's default branch. Fails, naming the hook it needs, in a scenario with no subprocess harness, one that carries neither `@subprocess` nor `@webhook` | subprocess | exit code + state file + recorded requests |
+| W1 | `the {string} orchestrator is invoked with adwId {string} and issue {int}` | Runs the named orchestrator as a child process through the hermetic subprocess harness (see "Smoke processes"), against the `acme/widgets` workspace the harness lays out under a temporary `TARGET_REPOS_DIR`, with `--issue-type`, `--target-repo` and `--clone-url`. The name is one of `sdlc`, `chore`, `plan`, `build`, `test`, `patch`, `merge`, `document` or `pr-review`; any other name (there is no `review` and no `init`) fails the step, listing them. Records the exit code and the output, then replays the child's GitHub writes against the mock. Fails, naming the hook it needs, in a scenario with no subprocess harness, one that carries neither `@subprocess` nor `@webhook` | subprocess | exit code + state file + recorded requests |
 | W9 | `the workflow is initialised with config {string}` | Runs the init driver (`features/regression/drivers/workflowInitDriver.ts`) as a child process the way W1 runs an orchestrator: `initializeWorkflow` for the orchestrator the label names (`<script stem>-<adwId>`, such as `adwPlan-surface-01`) and for the one issue the scenario seeded, then stops. Records the exit code and the output, then replays the child's GitHub writes. Fails in a scenario without the subprocess harness | subprocess | exit code + state file + output + recorded requests |
 | W10 | `the cron probe runs once` | Runs `adws/triggers/trigger_cron.ts --target-repo acme/widgets` as a child process through the hermetic subprocess harness, with the launch recorder intercepting every `bunx` launch, until its first `POLL:` line; waits for the launch it makes for a candidate and for the launches to settle, kills the process group and replays. Records no exit code: the harness killed the cron, so T5 fails after it. Fails in a scenario without the subprocess harness | subprocess | launch records + recorded requests |
 | W13 | `the pause-queue resume scan runs` | Invokes `resumeWorkflow` on the seeded pause-queue entry to attempt resumption | phase-import | recorded auth + comment calls |
@@ -111,11 +113,6 @@ W2–W8 and W11 are retired: no scenario ever ran them. Phases are driven by W-S
 | T12 | `the mock GitHub API recorded an application of the {string} label on issue {int}` | Queries recorded requests; asserts a POST /repos/.../issues/N/labels whose body contains the label name was captured | mock-query | recorded requests |
 | T13 | `the mock harness recorded zero applications of the {string} label on issue {int}` | Asserts no recorded POST /repos/.../issues/N/labels carrying the named label | mock-query | recorded requests |
 | T14 | `the mock harness recorded zero comment posts on issue {int}` | Queries recorded requests; asserts no POST /repos/.../issues/N/comments was captured | mock-query | recorded requests |
-| T15 | `the artefact file at {string} in the worktree for adwId {string} carries a "@promotion-suggested-" tag dated today on the seeded scenario` | Reads the artefact file, locates the (single) seeded scenario header, asserts a `@promotion-suggested-<today>` token is present in its tag block | subprocess | file artefact |
-| T16 | `the artefact file at {string} in the worktree for adwId {string} carries no "@promotion-suggested-" tag on the seeded scenario` | Reads the artefact file, locates the (single) seeded scenario header, asserts no `@promotion-suggested-*` token is present in its tag block | subprocess | file artefact |
-| T17 | `the artefact file at {string} in the worktree for adwId {string} carries exactly one "@promotion-suggested-" tag on the seeded scenario` | Reads the artefact file, locates the (single) seeded scenario header, asserts exactly one `@promotion-suggested-*` token is present (defensive against the slice-#4 append-rather-than-refresh bug) | subprocess | file artefact |
-| T18 | `the artefact file at {string} in the worktree for adwId {string} carries a "@promotion-suggested-" tag dated today on the scenario named {string}` | Multi-scenario variant of the dated-today assertion. Reads the file under the worktree registered for the adwId and asserts the token among the tags of the scenario whose `Scenario:` line matches the given name: the tag lines directly above that line and those directly above `Feature:`, which every scenario of the feature inherits. The promotion sweep writes its marker into the Feature's block | subprocess | file artefact |
-| T19 | `the artefact file at {string} in the worktree for adwId {string} carries no "@promotion-suggested-" tag on the scenario named {string}` | Multi-scenario variant of the no-tag assertion, over the same tags as T18. After a promotion sweep it reads the workspace's default branch as the `gh` shadow's landing left it, so it fails when the sweep suggested the scenario | subprocess | file artefact |
 | T20 | `the mock GitHub API recorded a comment on issue {int} containing the seeded scenario name {string}` | Asserts a recorded comment POST whose body contains the supplied scenario name substring | mock-query | recorded requests |
 | T21 | `the mock harness recorded zero comment posts on issue {int} referencing the seeded scenario name {string}` | Asserts no recorded comment POST whose body contains the supplied scenario name substring | mock-query | recorded requests |
 | T22 | `the ADW TypeScript type-check passes` | Runs `bunx tsc --noEmit --incremental false` at the ADW repo root and asserts exit 0. Build info is disabled so the check writes nothing into the checkout, which is read-only in the Docker leg. | subprocess | exit code |
@@ -716,7 +713,7 @@ orchestrators), saves `agents/paused_queue.json`, which a paused run appends to,
 cron registry entry and log of `acme/widgets`. Teardown is on
 `World.cleanup`: it kills every process group the harness started, removes the `agents/<adwId>/` and
 `logs/<adwId>/` of every claimed adwId (only one made up for a scenario, `surface-…`,
-`throwaway<N>-…` or a smoke file's `<name>-smoke-<N>`, is accepted), releases the `acme/widgets` spawn lock of every claimed issue,
+`throwaway<N>-…`, a smoke file's `<name>-smoke-<N>` or a scenario's `<name>-chore-<N>`, is accepted), releases the `acme/widgets` spawn lock of every claimed issue,
 restores the auth gate, the pause queue and the cron files byte for byte, disposes the launch recorder and removes the
 temporary root.
 
@@ -748,11 +745,12 @@ existing Then steps then see the child's writes as they see an HTTP call's.
 
 **Landing a merge.** The shadow's forge has no git behind it, so a merge only marks the pull request
 merged. Where a run's repository stands in for the remote, W1 sets `ADW_GH_LAND_PATH` to the
-workspace, which is what it does for `promotion-sweep`. The shadow then lands each pull request the
-run merges, as GitHub does: the workspace's `main` and `refs/remotes/origin/main` are fast-forwarded
-to the head of the merged branch before the call returns, so what the pull request carried is where
-production puts it although the process then deletes its branch and worktree. A merge that cannot
-fast-forward, or a workspace that is not on the base branch, fails the call and logs nothing of it.
+workspace, which it does for an orchestrator that acts on the workspace itself. The shadow then
+lands each pull request the run merges, as GitHub does: the workspace's `main` and
+`refs/remotes/origin/main` are fast-forwarded to the head of the merged branch before the call
+returns, so what the pull request carried is where production puts it although the process then
+deletes its branch and worktree. A merge that cannot fast-forward, or a workspace that is not on the
+base branch, fails the call and logs nothing of it.
 
 **The stub's manifest.** The Claude CLI stub searches its cwd and every directory above it for
 `.adw-stub-manifest.json`, and the nearest one wins. G3's manifest is delivered as
@@ -769,7 +767,7 @@ stand-in stages everything the worktree does not ignore. The build
 agent's command and `/document` write a file; the build agent's command is `/implement`, or
 `/implement-tdd` once a feature tagged `@adw-<N>` is in the worktree, as in the SDLC row.
 `/scenario_writer` writes a feature tagged `@adw-<N>`, and the agents whose callers parse JSON answer
-with it. `/generate_step_definitions` writes no step definition: with one, the scenario proof would
+with it. No agent the manifest answers writes a step definition: with one, the scenario proof would
 run the fixture's fenced scenario command, which exits 127. `/generate_branch_name` runs with the ADW
 checkout as its cwd, never finds the manifest, and falls back to `<type>-issue-<N>`. The fixture's
 `N/A` unit-test command yields no JUnit report, hence the `adw:unverified` label. The pause row
@@ -785,45 +783,28 @@ settled, so it records no exit code, and T5 fails after it.
 Every assertion reads a runtime artefact: the exit code, the process's output, the top-level state
 file, the requests the mock GitHub API recorded after the replay, the launches the recorder
 caught, or the branch the run worked on and the worktree it left, in the workspace's git. No step
-reads a source file, satisfying the Rot-Detection Rubric. The definitions live in `subprocessSteps.ts`
-and `promotionSweepSteps.ts`, except T-SP7 and T-SP8, which `feature-1077.steps.ts` defines for the
-`adwSdlc` scenario of `feature-1077.feature`.
+reads a source file, satisfying the Rot-Detection Rubric. The definitions live in `subprocessSteps.ts`,
+except T-SP7 and T-SP8, which `feature-1077.steps.ts` defines for the `adwSdlc` scenario of
+`feature-1077.feature`.
 
 | # | Phrase | Semantics | Pattern | Assertion target |
 |---|--------|-----------|---------|-----------------|
 | G-SP1 | `a workflow for adwId {string} is awaiting merge of PR {int} from branch {string}` | Claims the adwId, lays out the target workspace, creates the branch on its `origin` (a commit off `main` and `refs/remotes/origin/<branch>`, so a worktree can be added for it), seeds an open mock PR N for that head branch, and writes the adwId's top-level state at stage `awaiting_merge` for `acme/widgets`, with the issue the scenario seeded when it seeded exactly one | subprocess | state file artefact + mock server state |
 | G-SP2 | `a prior run for adwId {string} recorded workflowStage {string} for the repository {string}` | Claims the adwId and writes its top-level state at the given stage with the given repository identity, so a launch for `acme/widgets` finds a prior run of another repository | subprocess | state file artefact |
-| G-SP3 | `the target repository's workspace declares its regression vocabulary in {string}` | Commits on the workspace's `main` a vocabulary registry, `features/regression/vocabulary.md`: one `subprocess` `When` phrase, one `Then`, and the surface example `Exit codes of the widgets CLI`. Then commits `.adw/scenarios.md`, the file the workspace already holds, with `## Per-Issue Scenario Directory`, `## Regression Scenario Directory` and `## Vocabulary Registry` added. Fails for any other path: ADW reads the declaration from `.adw/scenarios.md` alone | subprocess | workspace git artefact |
-| G-SP4 | `the target repository's workspace has committed {string} holding the scenario {string}, which the promotion scorer rates {int}` | Commits a feature file of that one scenario: a `Given` the registry does not know, then as many `When` and `And` steps naming its `subprocess` phrase as the score needs, and a `Then`. First runs the real `parseScenarios` and `score` over it against the registry the workspace committed, and fails, giving the score it got, unless that is N, so a scorer that moves the score fails here and not in a Then | subprocess | workspace git artefact |
-| G-SP5 | `the target repository has {int} promotion issue(s) whose pull request merged in the last {int} days` | Leaves exactly N closed `regression-promotion` issues in the mock server's state, none for 0, whatever it held before. Each promotes a feature no file names (`Promotes: feature-92<nn>`), so the reconcile of the candidate does not change, and has a merged pull request linking it (`Implements #92<nn>`), merged half the window ago. Seeded through the state, never through recorded requests, since T7 counts the recorded merges | mock-query | mock server state |
-| G-SP6 | `{int} more per-issue scenarios were added to, and since removed from, the target repository's default branch in the last {int} days` | Commits a feature of N scenarios under `features/per-issue/` on the workspace's `main`, then a commit that removes it, as the per-issue sweep removes a file after its merge. `git log -p` still counts the additions, which are the ramp's denominator, and the sweep lists no extra candidate. Committed now, which is inside the window | subprocess | workspace git artefact |
 | T-SP1 | `the mock GitHub API recorded a merge of PR {int}` | Asserts a recorded `PUT` whose path ends in `/pulls/N/merge`; the message lists what was recorded | mock-query | recorded requests |
 | T-SP2 | `the orchestrator subprocess's output contains {string}` | Asserts the combined stdout and stderr of the last process the harness ran (`World.lastOutput`) contains the text; shows the output's last 40 lines on failure | subprocess | log stream |
-| T-SP3 | `the cron launched no orchestrator` | Asserts the launch recorder holds no record that runs an `adws/adw<Name>.tsx` orchestrator or the promotion sweep; other `bunx` launches, such as the guardrails probe, are not counted | subprocess | launch records |
+| T-SP3 | `the cron launched no orchestrator` | Asserts the launch recorder holds no record that runs an `adws/adw<Name>.tsx` orchestrator; other `bunx` launches, such as the guardrails probe, are not counted | subprocess | launch records |
 | T-SP4 | `the {string} orchestrator was launched for issue {int}` | Asserts the name is one the harness runs and that exactly one recorded launch runs that orchestrator's script with the issue number as its first argument; keeps that launch for T-SP5 | subprocess | launch records |
 | T-SP5 | `that launch named the target repository {string}` | Asserts the launch T-SP4 kept carries `--target-repo <repository>` | subprocess | launch records |
 | T-SP6 | `the branch of the workflow for adwId {string} has no commit touching {string}` | Reads `branchName` from the adwId's top-level state, asserts the workspace holds that branch (`git rev-parse --verify refs/heads/<branch>`), then asserts `git log --format=%H <branch> -- <path>` in the workspace prints nothing. The `adwSdlc` scenario of `feature-1077.feature` uses it too | subprocess | top-level state file + git artefact (branch history) |
 | T-SP7 | `the worktree of the workflow for adwId {string} still holds {string}, which git ignores` | Reads `branchName` from the adwId's top-level state, finds the worktree checked out on that branch among the workspace's worktrees (`git worktree list --porcelain`), and asserts that the file the run left at the path is there and that `git check-ignore -v -- <path>` in that worktree names a rule that ignores it. The file is one the run wrote, an artefact; no source file is read. Fails when the state records no branch, when the workspace lists no worktree on it, and without the subprocess harness. Defined in `feature-1077.steps.ts` | subprocess | top-level state file + worktree artefact + git artefact (ignore resolution) |
 | T-SP8 | `the {string} committed on the branch of the workflow for adwId {string} has git ignore {string}` | Reads `branchName` from the adwId's top-level state and the file as that branch commits it (`git show <branch>:<file>` in the workspace), writes it into a scratch git repository under `os.tmpdir()`, and asserts that `git check-ignore -v -- <path>` there names that file as what ignores the path. The blob is what the run committed, an artefact; the scratch repository is removed afterwards. Fails without the subprocess harness. Defined in `feature-1077.steps.ts` | subprocess | top-level state file + git artefact (blob committed on the branch) |
 
-**The promotion sweep.** The sweep never invokes the Claude CLI stub. It builds a worktree on
-`chore/promotion-sweep` off `origin/main`, lists, reads and scores the per-issue features there against
-the vocabulary `.adw/scenarios.md` declares, and never reads the workspace's checkout, so G-SP3, G-SP4
-and G-SP6 commit on `main` and move `refs/remotes/origin/main` with each commit. The ramp's N is
-3 + round(4 × min(r, 0.5) ÷ 0.5), where r is the number of closed `regression-promotion` issues whose
-pull request merged in the last 90 days (G-SP5), over the number of `Scenario:` lines added under
-`features/per-issue/` in that time (G-SP4, G-SP6). When a candidate scores at least N the sweep commits
-its marker, a Feature-level tag `@promotion-suggested-<date>` above `Feature:`, in that worktree, pushes
-the branch, opens and merges a pull request, files the promotion issue and removes the worktree and its
-branch. The `gh` shadow lands the merge (above), so T18 and T19 read the marker where production puts
-it. T-SP2 reads the sweep's own report line, `promotionSweep: threshold <N>, originated <k>, …`, which
-states N.
-
 This section also reuses already-registered phrases, so they need no new rows: `the ADW codebase is
 checked out` (G18, Background), G3 (its manifest is delivered as the marker above), G4 (the seeded
 issue, labelled `adw:feature` and old enough for the cron's grace period), G7 (keeps the issues G4
-seeded), G10 (marks the PR merged in place), W1, W9, W10, T1, T2, T3, T5, T7, T8, T9, T12, T14, T-S6,
-and T18 and T19 (the marker the sweep lands, read in the workspace W1 registered under the adwId).
+seeded), G10 (marks the PR merged in place), W1, W9, W10, T1, T2, T3, T5, T7, T8, T9, T12, T14 and
+T-S6.
 
 ## Given/When/Then — Envelope Conformance Gate and Rate-Limited Claude CLI Stub (@envelope-conformance)
 
@@ -1225,7 +1206,7 @@ This section also reuses already-registered phrases, so they need no new rows:
 
 ## Given/When/Then — Web Repositories on ADW's Playwright Project (@web-playwright-project)
 
-These phrases drive the three real code paths that put a `web` repository's Gherkin on the Playwright
+These phrases drive the two real code paths that put a `web` repository's Gherkin on the Playwright
 project ADW owns (`features/package.json` and `features/playwright.config.ts`, written from
 `templates/playwright/`). Every row is phase-import, over throwaway fixtures under `os.tmpdir()`:
 
@@ -1237,26 +1218,24 @@ project ADW owns (`features/package.json` and `features/playwright.config.ts`, w
    stand-in `npm`, `npx`, scenario command and dev server record every run: its argv, working directory
    and `ADW_` variables, the packages the adjacent `package.json` names, and the dev server's answers
    before and after the run.
-3. `executeStepDefPhase` with a throwaway Claude CLI that records each run's prompt.
 
 The hash rows hash a throwaway copy of the framework's `.claude/commands/` and `templates/`. Only the
 fresh-repository scenario, tagged `@host-only`, uses the real `npm` and `npx`, the npm registry and a
 real Chromium; it needs network access, so the Docker leg leaves it out and only the host job runs it.
 Every assertion targets a runtime artefact: the regen commit's tree and blobs, the upgrade's result,
-the stand-ins' call log, the scenario proof the phase returned, the JUnit report a run wrote, the dev
-server's request log, and the throwaway CLI's run log. The Playwright template, the fixture framework
+the stand-ins' call log, the scenario proof the phase returned, the JUnit report a run wrote, and the dev
+server's request log. The Playwright template, the fixture framework
 copy and the `.adw/` files a row writes are inputs to the system under test. No step asserts on a
 source file, satisfying the Rot-Detection Rubric.
 
 The definitions live in `feature-931.steps.ts` (the upgrade harness: G-WP1, G-WP3, G-WP5, W-WP1,
 T-WP1), `feature-991-upgrade.steps.ts` (G-WP6 and G-WP7), and `feature-992-upgrade.steps.ts`,
 `feature-992-phase.steps.ts` and `feature-992-fresh.steps.ts` (the rest), with their helpers in the
-other `feature-992-*` files, `feature-929-workflow.ts`, `feature-929-compacting-cli.ts`,
+other `feature-992-*` files, `feature-929-workflow.ts`,
 `feature-988-world.ts`, `feature-988-commands.ts` and `feature-991-project-md.ts`. The hooks are keyed
 on `@web-playwright-project`, so a scenario that uses these phrases must carry that tag. `Before`
-resets the upgrade world, the shared workflow world and this feature's state; `After` restores
-`CLAUDE_CODE_PATH` unless the `@regression` teardown already has, disposes of the stand-ins, and removes
-the throwaway directories and `agents/<adwId>`.
+resets the upgrade world, the shared workflow world and this feature's state; `After` disposes of
+the stand-ins and removes the throwaway directories and `agents/<adwId>`.
 
 | # | Phrase | Semantics | Pattern | Assertion target |
 |---|--------|-----------|---------|-----------------|
@@ -1287,7 +1266,6 @@ the throwaway directories and `agents/<adwId>`.
 | W-WP1 | `the framework upgrade regenerates the target repository's ADW configuration` | Records HEAD, then runs the real `executeUpgrade` over the target repository. The `/adw_init` agent is stubbed and the forge, push and pull-request dependencies are recorders. ADW's Playwright project is synced and installed by `syncDeclaredScenarioProject` under the stand-in `npm` and `npx`. Records the result and the comments posted. 60 s timeout | phase-import | upgrade result + regen commit (git artefact) |
 | W-WP2 | `ADW's Playwright configuration template in the fixture framework is modified by a single byte` | Flips the first byte of the fixture framework's copy of `templates/playwright/playwright.config.ts.template` | phase-import | fixture input (SUT input, not source) |
 | W-WP3 | `the workflow's scenario test phase runs` | Writes the worktree's `.adw/` files. Loads the project config and the application profile the declared type maps to, as `initializeWorkflow` does, and allocates a port for `applicationUrl`. Runs the real `executeScenarioTestPhase(config)` with the stand-ins leading `PATH` (the real toolchain for the `@host-only` row) and `NODE_OPTIONS` cleared. Records the scenario proof it returned. 300 s timeout | phase-import | returned scenario proof + stand-in call log |
-| W-WP4 | `the workflow's step-definition phase runs` | Prepares the config as W-WP3, points `CLAUDE_CODE_PATH` at a throwaway Claude CLI that records each run's prompt, then runs the real `executeStepDefPhase(config)`. 300 s timeout | phase-import | throwaway CLI run log |
 | T-WP1 | `the upgrade commits the regenerated configuration` | Asserts the upgrade's result is `completed`, showing its outcome, reason and posted comments otherwise, and that HEAD moved past the commit recorded before the run | phase-import | upgrade result + git artefact (HEAD) |
 | T-WP2 | `the regen commit's {string} is byte-identical to ADW's Playwright configuration template` | Asserts the path is the file ADW writes from its Playwright configuration template, and that the regen commit's blob at that path has exactly the template's bytes, the template being the upgrade's input | phase-import | git artefact (regen commit blob) |
 | T-WP3 | `the regen commit's {string} depends on {string} and {string}` | Parses the regen commit's blob of the manifest and asserts its `dependencies`/`devDependencies` name both packages | phase-import | git artefact (regen commit blob) |
@@ -1303,9 +1281,6 @@ the throwaway directories and `agents/<adwId>`.
 | T-WP13 | `the dev server ADW started answered throughout the run of {string} for the tag {string}, and was stopped by the end of the phase` | Asserts the run's recorded health probes answered 200 at its start and its end, then polls until the dev server's port is free again (up to 6 s) | phase-import | recorded probes + port state |
 | T-WP14 | `{string} was not run` | Asserts the call log holds no run of the command | phase-import | recorded stand-in calls |
 | T-WP15 | `the scenario command {string} configures ran in the worktree's root for the tag {string}` | Asserts the stand-in scenario command ran for the tag with the worktree's root as its working directory | phase-import | recorded stand-in calls |
-| T-WP16 | `the step-definition generator was started once, for issue {int}` | From the throwaway CLI's run log: asserts exactly one `/generate_step_definitions` run, whose first quoted argument is the issue number | phase-import | recorded CLI runs |
-| T-WP17 | `the step-definition generator was started in the mode for ADW's Playwright project` | Asserts that run's third quoted argument is the `adw_playwright` runner mode | phase-import | recorded CLI runs |
-| T-WP18 | `the step-definition generator was started in the mode for the scenario runner that {string} describes` | Asserts that run's third quoted argument is the `descriptor` runner mode; the file named must be `.adw/scenarios.md` | phase-import | recorded CLI runs |
 | T-WP19 | `the scenario proof records the tag {string} as passed` | Asserts the returned proof ran the tag and that its result passed and was not skipped, showing the run's exit code and output otherwise | phase-import | returned scenario proof |
 | T-WP20 | `the JUnit report of the run for the tag {string} is at the path ADW gave it, and records these scenarios as passed:` | Asserts the report exists at the proof's report path for the tag and records every scenario in the table as passed. Playwright names a case `<feature> › <scenario>` | phase-import | JUnit report (run artefact) |
 | T-WP21 | `the JUnit report attaches exactly one image to {string}, and that image is in the scenario proof's artifacts directory` | Asserts the scenario's case lists exactly one image attachment, that the image exists, and that it lies inside the proof's `artifactsDir` | phase-import | JUnit report + proof artefacts |
@@ -1330,8 +1305,8 @@ fixtures under `os.tmpdir()`:
    (phase-import).
 2. A real `adwSdlc` orchestrator process through the hermetic subprocess harness, with stand-in device
    tools (`avdmanager`, `emulator`, `adb`, `xcrun`) leading its `PATH` (subprocess).
-3. `executeStepDefPhase` and `executeScenarioTestPhase` over a throwaway workflow worktree, with a
-   throwaway Claude CLI and a stand-in Gradle wrapper (phase-import).
+3. `executeScenarioTestPhase` over a throwaway workflow worktree, with a stand-in Gradle wrapper
+   (phase-import).
 4. The worktree's `## Run Tests` command, run through the shell from its root as the `/test` agent's
    shell runs it (phase-import).
 
@@ -1339,18 +1314,16 @@ The fixtures are inputs to the system under test: the `.adw/` files, derived fro
 `.claude/commands/adw_init.md` tells the agent to write; the fixture framework copy; the stand-in
 scripts; and the target repositories. Every assertion targets a runtime artefact: the regen commit's
 blobs, read through ADW's own parsers; the stubbed agent's record of its worktree; the workflow's
-top-level state and execution log; the comments the process posted; the throwaway CLI's run log; the
+top-level state and execution log; the comments the process posted; the
 stand-in Gradle wrapper's call log; the JUnit report a run wrote; and the scenario proof the phase
-returned. The three generator rows (T-KC9–T-KC11) read the instructions that the slash command the
-recorded generator run names gives for the runner mode it was started in: the prompt ADW hands the
-generator.
+returned.
 
 The definitions live in `feature-1044-framework.steps.ts` (G-KC1, W-KC1, T-KC1, T-KC3),
 `feature-1044-baseline.steps.ts` (G-KC2, T-KC5, T-KC6), `feature-990.steps.ts` (G-KC3, W-KC2),
 `feature-990-baseline.steps.ts` (T-KC4, T-KC7, T-KC8), `feature-1044-proof.steps.ts` (G-KC4, G-KC5,
 G-KC7–G-KC9, T-KC15–T-KC18), `feature-1043-proof.steps.ts` (G-KC6, T-KC14),
-`feature-1044-unit-tests.steps.ts` (G-KC10, W-KC3, T-KC12, T-KC13), `feature-1044-generator.steps.ts`
-(T-KC9–T-KC11) and `feature-991-upgrade.steps.ts` (T-KC2). Their helpers are `feature-1044-gradle.ts`,
+`feature-1044-unit-tests.steps.ts` (G-KC10, W-KC3, T-KC12, T-KC13) and
+`feature-991-upgrade.steps.ts` (T-KC2). Their helpers are `feature-1044-gradle.ts`,
 `feature-1044-prompt.ts`, `feature-1044-world.ts`, `feature-990-run.ts`, `feature-990-devices.ts`,
 `feature-990-manifest.ts`, `feature-990-world.ts`, `feature-990-read.ts`, `feature-990-scripts.ts`,
 `feature-990-target.ts`, `feature-989-comments.ts`, `feature-929-comments.ts` and
@@ -1387,9 +1360,6 @@ and `agents/<adwId>`.
 | T-KC6 | `the baseline started no dev server on its worktree of the base branch {string}` | The baseline checked the branch out; the dev-server recorder holds no start on a worktree of the base branch; and the execution log holds no `Base branch dev server` line | subprocess | recorded server events + execution log |
 | T-KC7 | `the plan phase ran after the baseline` | The execution log's `Baseline green on …` line is no later than the first planning agent start the recorder logged | subprocess | execution log + recorded agent starts |
 | T-KC8 | `no park comment was posted on issue {int}` | No comment the workflow posted on the issue is headed `ADW Parked` | subprocess | recorded comments (mock forge) |
-| T-KC9 | `the command the step-definition generator was started with tells the step definitions to drive the devices named by {string} and {string}` | From the throwaway CLI's run log, takes the one `/generate_step_definitions` run and its runner mode, and requires the worktree's `.adw/scenarios.md` to have a `## Scenario Run Contract`. Asserts that a line of the instructions that run's slash command gives that mode names both variables, as code, and the devices | phase-import | recorded CLI run + the prompt the generator was started with |
-| T-KC10 | `the command the step-definition generator was started with tells the step definitions never to create, boot, shut down or delete a device` | As T-KC9; a line says never to create, boot, shut down or delete a device | phase-import | recorded CLI run + the prompt the generator was started with |
-| T-KC11 | `the command the step-definition generator was started with tells the step definitions to write each screenshot under {string} or {string} in {string}` | The two directories are the platforms of the application profile ADW resolves for the workflow. As T-KC9, a line about screenshots names the variable and both directories, as code | phase-import | recorded CLI run + application profile + the prompt the generator was started with |
 | T-KC12 | `ADW reads exactly these test cases from the JUnit report at {string}:` | Reads the report at W-KC3's path with ADW's `readJUnitReport` (the unit-test phase's parser) and asserts exactly the table's cases (class, name, status) | phase-import | JUnit report (run artefact) |
 | T-KC13 | `the {string} command exited with code {int}` | Asserts W-KC3's recorded exit code | phase-import | exit code |
 | T-KC14 | `the scenario proof notes that no step definition file was found in {string}` | The scenario proof file the phase wrote notes `No step definition files found in <directory>` | phase-import | returned scenario proof (proof file artefact) |
@@ -1411,9 +1381,6 @@ This section also reuses already-registered phrases, so they need no new rows:
 - `the regen commit holds no {string}` (T-WP8)
 - `the upgrade installed nothing in {string}` (T-WP9)
 - `the workflow's scenario test phase runs` (W-WP3)
-- `the workflow's step-definition phase runs` (W-WP4)
-- `the step-definition generator was started once, for issue {int}` (T-WP16)
-- `the step-definition generator was started in the mode for the scenario runner that {string} describes` (T-WP18)
 - `the scenario proof records the tag {string} as passed` (T-WP19)
 - `the scenario proof ran no tag` (T-S11)
 - `the scenario proof records no blocker failures` (T-PY3)
@@ -1439,8 +1406,8 @@ directory, its prompt, the slash command the prompt opens with, and the command 
 generic stub, so the manifest G3 named still answers.
 
 The command file a run recorded is the planning command that the Claude CLI expands the planner's
-prompt from: what ADW handed the planner. It is a run artefact, as the generator's command is for
-T-KC9–T-KC11. Every assertion targets a runtime artefact: the phase run's outcome, the planning
+prompt from: what ADW handed the planner. It is a run artefact.
+Every assertion targets a runtime artefact: the phase run's outcome, the planning
 commands worktree setup left in the worktree, and the stand-in's records of the planner's run (where
 it ran, the prompt ADW started it with, and the planning command it ran). A framework checkout's
 command file is read only as the input worktree setup copied: the expected value a recorded copy or

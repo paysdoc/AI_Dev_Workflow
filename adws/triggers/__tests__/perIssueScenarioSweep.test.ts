@@ -4,10 +4,6 @@ vi.mock('child_process', () => ({
   spawn: vi.fn(),
 }));
 
-vi.mock('fs', () => ({
-  readFileSync: vi.fn(),
-}));
-
 vi.mock('../../core', () => ({
   log: vi.fn(),
 }));
@@ -17,13 +13,14 @@ vi.mock('../../forge/issueLinkMarker', () => ({
 }));
 
 import { isScenarioStale, runPerIssueScenarioSweep, stepDefIssueNumber, RETENTION_DAYS } from '../perIssueScenarioSweep';
-import { readFileSync } from 'fs';
+import { getDefaultScenariosConfig } from '../../core/projectConfig';
+import { resolveScenarioDirectories } from '../../core/scenarioDirectories';
+import { collectNominations, NOMINATION_TAG, NominationState } from '../../promotion/nominationCollector';
+import type { FeatureFileSource } from '../../proof/featureScenarioIndex';
 import type { GitContext } from '@paysdoc/devplatform/git';
 import type { LaunchBoundary } from '../../core';
 import type { CodeHost, RepoIdentifier } from '@paysdoc/devplatform';
 import { Platform } from '@paysdoc/devplatform';
-
-const UNTAGGED_CONTENT = 'Feature: plain\n';
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -56,7 +53,7 @@ function makeFakeCodeHost(overrides: Record<string, unknown> = {}): CodeHost {
 
 function makeFakeBoundary(gitContext: GitContext, codeHost: CodeHost = makeFakeCodeHost()): LaunchBoundary {
   const repoId: RepoIdentifier = { owner: gitContext.owner, repo: gitContext.repo, platform: Platform.GitHub };
-  return { gitContext, repoId, providers: { issueTracker: {} as never, codeHost } } as LaunchBoundary;
+  return { gitContext, repoId, providers: { issueTracker: { listIssues: vi.fn(() => []) } as never, codeHost } } as LaunchBoundary;
 }
 
 /** Clears every candidate: these tests pin the persist wiring, the gate has its own tests. */
@@ -117,7 +114,6 @@ describe('runPerIssueScenarioSweep — leftovers and the gate', () => {
       listOrphanStepDefs,
       persistRemoval,
       log: vi.fn(),
-      readFeatureContent: () => UNTAGGED_CONTENT,
     });
 
     expect(listOrphanStepDefs).toHaveBeenCalledWith(['features/per-issue/feature-989.feature']);
@@ -138,7 +134,6 @@ describe('runPerIssueScenarioSweep — leftovers and the gate', () => {
       listOrphanStepDefs: () => [],
       persistRemoval: async () => [stale],
       log: vi.fn(),
-      readFeatureContent: () => UNTAGGED_CONTENT,
     });
 
     expect(removed).toEqual([stale]);
@@ -175,7 +170,6 @@ describe('runPerIssueScenarioSweep — integration', () => {
       listStepDefSiblings,
       persistRemoval,
       log: logger,
-      readFeatureContent: () => UNTAGGED_CONTENT,
     });
 
     expect(removed).toEqual([staleFile, sibling]);
@@ -200,7 +194,6 @@ describe('runPerIssueScenarioSweep — integration', () => {
       listStepDefSiblings: (issueNum) => (issueNum === 102 ? [siblingB] : []),
       persistRemoval,
       log: vi.fn(),
-      readFeatureContent: () => UNTAGGED_CONTENT,
     });
 
     expect(removed).toEqual([staleA, staleB, siblingB]);
@@ -250,7 +243,6 @@ describe('runPerIssueScenarioSweep — integration', () => {
       listStepDefSiblings: () => [],
       persistRemoval,
       log: logger,
-      readFeatureContent: () => UNTAGGED_CONTENT,
     });
 
     expect(removed).toEqual([staleFile]);
@@ -271,7 +263,6 @@ describe('runPerIssueScenarioSweep — integration', () => {
       listStepDefSiblings: () => [],
       persistRemoval,
       log: vi.fn(),
-      readFeatureContent: () => UNTAGGED_CONTENT,
     });
 
     expect(codeHost.listMergedPullRequests).toHaveBeenCalledWith(200);
@@ -316,109 +307,82 @@ describe('runPerIssueScenarioSweep — integration', () => {
   });
 });
 
-describe('runPerIssueScenarioSweep — promotion-awareness', () => {
+describe('runPerIssueScenarioSweep — leftover promotion tags', () => {
+  it('sweeps a stale file carrying a leftover @promotion-suggested-<date> tag on the normal retention rule', async () => {
+    const staleFile = 'features/per-issue/feature-665.feature';
+    const persistRemoval = vi.fn();
+
+    const removed = await runPerIssueScenarioSweep({
+      boundary: fakeBoundary,
+      now: NOW,
+      listFeatures: () => [staleFile],
+      getMergedAt: async () => daysAgo(20),
+      listStepDefSiblings: () => [],
+      persistRemoval,
+      log: vi.fn(),
+    });
+
+    expect(removed).toEqual([staleFile]);
+    expect(persistRemoval).toHaveBeenCalledWith([staleFile]);
+  });
+});
+
+describe('runPerIssueScenarioSweep — nominated scenarios are swept like any other', () => {
+  const nominatedFile: FeatureFileSource = {
+    path: 'features/per-issue/feature-1201.feature',
+    content: [
+      'Feature: A per-issue scenario nominated for the Regression Suite',
+      '',
+      `  @adw-1201 @boundary-cli ${NOMINATION_TAG}`,
+      '  Scenario: the nominated scenario',
+      '    Given a precondition',
+      '',
+    ].join('\n'),
+  };
+  const sibling = 'features/per-issue/step_definitions/feature-1201.steps.ts';
+
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it('a stale file tagged @promotion-suggested-<date> is kept and logs an info promotion-exempt message', async () => {
-    const staleFile = 'features/per-issue/feature-665.feature';
+  it('sweeps a per-issue file the collector reads as nominated, with its step-def siblings, once its issue merged 14 days ago', async () => {
+    const getMergedAt = async (): Promise<Date | null> => daysAgo(RETENTION_DAYS);
     const persistRemoval = vi.fn();
-    const logger = vi.fn();
+
+    const nominations = await collectNominations({ features: [nominatedFile], getMergedAt });
+    expect(nominations).toEqual([expect.objectContaining({ issueNumber: 1201, featurePath: nominatedFile.path, state: NominationState.AwaitingProposal })]);
 
     const removed = await runPerIssueScenarioSweep({
       boundary: fakeBoundary,
       now: NOW,
-      listFeatures: () => [staleFile],
-      getMergedAt: async () => daysAgo(20),
-      listStepDefSiblings: () => [],
-      readFeatureContent: () => '@promotion-suggested-2026-06-20\nFeature: issue 665\n',
+      listFeatures: () => [nominatedFile.path],
+      getMergedAt,
+      listStepDefSiblings: (issueNum) => (issueNum === 1201 ? [sibling] : []),
+      listOrphanStepDefs: () => [],
       persistRemoval,
-      log: logger,
+      log: vi.fn(),
+    });
+
+    expect(removed).toEqual([nominatedFile.path, sibling]);
+    expect(persistRemoval).toHaveBeenCalledWith([nominatedFile.path, sibling]);
+  });
+
+  it('keeps a per-issue file holding a nominated scenario while its issue merged less than 14 days ago', async () => {
+    const persistRemoval = vi.fn();
+
+    const removed = await runPerIssueScenarioSweep({
+      boundary: fakeBoundary,
+      now: NOW,
+      listFeatures: () => [nominatedFile.path],
+      getMergedAt: async () => daysAgo(13),
+      listStepDefSiblings: () => [sibling],
+      listOrphanStepDefs: () => [],
+      persistRemoval,
+      log: vi.fn(),
     });
 
     expect(removed).toEqual([]);
     expect(persistRemoval).not.toHaveBeenCalled();
-    expect(logger).toHaveBeenCalledWith(expect.stringContaining('promotion-exempt'), 'info');
-  });
-
-  it('a stale file tagged @promotion-declined is swept on the normal TTL', async () => {
-    const staleFile = 'features/per-issue/feature-665.feature';
-    const persistRemoval = vi.fn();
-
-    const removed = await runPerIssueScenarioSweep({
-      boundary: fakeBoundary,
-      now: NOW,
-      listFeatures: () => [staleFile],
-      getMergedAt: async () => daysAgo(20),
-      listStepDefSiblings: () => [],
-      readFeatureContent: () => '@promotion-declined\nFeature: issue 665\n',
-      persistRemoval,
-      log: vi.fn(),
-    });
-
-    expect(removed).toEqual([staleFile]);
-    expect(persistRemoval).toHaveBeenCalledWith([staleFile]);
-  });
-
-  it('a stale untagged file is swept exactly as today (no behaviour change)', async () => {
-    const staleFile = 'features/per-issue/feature-665.feature';
-    const persistRemoval = vi.fn();
-
-    const removed = await runPerIssueScenarioSweep({
-      boundary: fakeBoundary,
-      now: NOW,
-      listFeatures: () => [staleFile],
-      getMergedAt: async () => daysAgo(20),
-      listStepDefSiblings: () => [],
-      readFeatureContent: () => 'Feature: issue 665\n',
-      persistRemoval,
-      log: vi.fn(),
-    });
-
-    expect(removed).toEqual([staleFile]);
-    expect(persistRemoval).toHaveBeenCalledWith([staleFile]);
-  });
-
-  it('a stale file whose content cannot be read is skipped (conservative) and logs a warn message', async () => {
-    const staleFile = 'features/per-issue/feature-665.feature';
-    const persistRemoval = vi.fn();
-    const logger = vi.fn();
-
-    const removed = await runPerIssueScenarioSweep({
-      boundary: fakeBoundary,
-      now: NOW,
-      listFeatures: () => [staleFile],
-      getMergedAt: async () => daysAgo(20),
-      listStepDefSiblings: () => [],
-      readFeatureContent: () => null,
-      persistRemoval,
-      log: logger,
-    });
-
-    expect(removed).toEqual([]);
-    expect(persistRemoval).not.toHaveBeenCalled();
-    expect(logger).toHaveBeenCalledWith(expect.stringContaining('could not read'), 'warn');
-  });
-
-  it('a fresh (non-stale) file never has its content read (no new I/O on the common path)', async () => {
-    const freshFile = 'features/per-issue/feature-200.feature';
-    const readFeatureContent = vi.fn(() => '@promotion-suggested-2026-06-20\nFeature: issue 200\n');
-    const persistRemoval = vi.fn();
-
-    const removed = await runPerIssueScenarioSweep({
-      boundary: fakeBoundary,
-      now: NOW,
-      listFeatures: () => [freshFile],
-      getMergedAt: async () => daysAgo(5),
-      listStepDefSiblings: () => [],
-      readFeatureContent,
-      persistRemoval,
-      log: vi.fn(),
-    });
-
-    expect(removed).toEqual([]);
-    expect(readFeatureContent).not.toHaveBeenCalled();
   });
 });
 
@@ -429,7 +393,6 @@ describe('runPerIssueScenarioSweep — default wiring through the injected GitCo
 
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(readFileSync).mockReturnValue(UNTAGGED_CONTENT);
   });
 
   function makeMockCtx(overrides: Record<string, unknown> = {}) {
@@ -536,6 +499,8 @@ describe('runPerIssueScenarioSweep — default wiring through the injected GitCo
       listStepDefSiblings: () => [],
       listOrphanStepDefs: () => [],
       persistRemoval: vi.fn(),
+      readDirectories: () => resolveScenarioDirectories(getDefaultScenariosConfig()),
+      readStepUsage: async () => ({ kind: 'not_supported', framework: '' }),
     });
 
     expect(mockCtx.createWorktreeForNewBranch).not.toHaveBeenCalled();

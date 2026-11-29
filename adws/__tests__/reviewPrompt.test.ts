@@ -1,5 +1,4 @@
 import { describe, it, expect } from 'vitest';
-import { fileURLToPath } from 'url';
 import * as fs from 'fs';
 import * as path from 'path';
 import { reviewResultSchema } from '../agents/reviewAgent';
@@ -7,39 +6,27 @@ import { ReviewIssueKind, formatReviewArgs } from '../agents/reviewPromptArgs';
 import { APPLICATION_TYPE_PROFILES } from '../core/applicationType';
 import { FRAMEWORK_SUPPRESSION_PATTERNS } from '../core/fixRoundGuardTable';
 import { getDefaultCommandsConfig, parseCommandsMd, type CommandsConfig } from '../core/projectConfig';
-import { NO_PER_ISSUE_SCENARIOS, NO_SCENARIO_OPENED_A_PAGE } from '../proof/proofDocument';
+import {
+  EVIDENCE,
+  GATHER_CONTEXT,
+  GUIDANCE_BY_TYPE,
+  GUIDELINES,
+  INDEPENDENCE,
+  REPO_ROOT,
+  SCOPE,
+  SUPPRESSIONS,
+  TYPE_GUIDANCE,
+  prompt,
+  section,
+} from './reviewPrompt.helpers';
 
 /**
- * `review.md` is a prompt, so it cannot import the values ADW passes it, the application types ADW knows, the lines of the
- * scenario proof it quotes, nor the suppression patterns of the fix-round guard. These tests compare it with their sources, so
- * that a drift fails here instead of showing as a reviewer that runs a check, blocks the wrong issues or applies no guidance.
+ * `review.md` is a prompt, so it cannot import the values ADW passes it, the application types ADW knows, nor the suppression
+ * patterns of the fix-round guard. These tests compare it with their sources, so that a drift fails here instead of showing as a
+ * reviewer that runs a check, blocks the wrong issues or applies no guidance. Its scenario checks are in
+ * `reviewPrompt.scenarios.test.ts`.
  */
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = path.resolve(__dirname, '../..');
-const PROMPT_PATH = path.join(REPO_ROOT, '.claude/commands/review.md');
 const COMMANDS_MD_PATH = path.join(REPO_ROOT, '.adw/commands.md');
-
-const prompt = fs.readFileSync(PROMPT_PATH, 'utf-8');
-const lines = prompt.split('\n');
-
-/** From a heading up to the next heading of the same or a higher level, or the end of the prompt. */
-function section(heading: string): string {
-  const level = heading.match(/^#+/)?.[0].length ?? 0;
-  const start = lines.findIndex((line) => line.trim() === heading);
-  expect(start, `the prompt has a "${heading}" section`).toBeGreaterThanOrEqual(0);
-  const end = lines.findIndex((line, index) => index > start && new RegExp(`^#{1,${level}} `).test(line));
-  return lines.slice(start, end === -1 ? undefined : end).join('\n');
-}
-
-const GATHER_CONTEXT = '## Step 1: Gather Context';
-const SCOPE = '## Step 2: The Diff Does What the Issue Asks, No More and No Less';
-const SUPPRESSIONS = '## Step 3: Suppressions and Weakened Checks';
-const SCENARIOS = '## Step 4: The Scenarios Test the Issue';
-const INDEPENDENCE = '## Step 5: Step Definition Independence Check';
-const EVIDENCE = '## Step 6: The Evidence';
-const GUIDELINES = '## Step 7: Coding Guidelines Check';
-const TYPE_GUIDANCE = '## Step 8: Guidance for the Application Type';
-const GUIDANCE_BY_TYPE = '## Guidance by application type';
 
 const CHECK_COMMANDS = [
   'typeCheck',
@@ -147,41 +134,6 @@ describe('review.md takes what TypeScript knows as $0 to $6', () => {
     expect(variables).toMatch(/^guidanceSection: \$4/m);
     expect(variables).toMatch(/^issueKind: \$5/m);
     expect(variables).toMatch(/^perIssueImages: \$6/m);
-  });
-});
-
-describe('review.md judges the scenarios by the kind of issue', () => {
-  const kindLines = (): string[] => section(SCENARIOS).split('\n').filter((line) => /^\s+- `/.test(line));
-  const lineFor = (kind: string): string => kindLines().find((line) => line.split(':')[0].includes(`\`${kind}\``)) ?? '';
-
-  it.each(Object.values(ReviewIssueKind))('names the issue kind %s', (kind) => {
-    expect(prompt).toContain(`\`${kind}\``);
-  });
-
-  it.each([ReviewIssueKind.Feature, ReviewIssueKind.Bug])('makes missing per-issue scenarios a blocker for a %s', (kind) => {
-    expect(lineFor(kind)).toContain('`blocker`');
-  });
-
-  it.each([ReviewIssueKind.Chore, ReviewIssueKind.Promotion, ReviewIssueKind.PrReview])('makes missing per-issue scenarios no finding for a %s', (kind) => {
-    expect(lineFor(kind)).toContain('no finding');
-  });
-
-  it('decides by the issue kind alone when the proof says there are no per-issue scenarios', () => {
-    expect(section(SCENARIOS)).toContain(`\`${NO_PER_ISSUE_SCENARIOS}\``);
-    expect(section(SCENARIOS)).toMatch(/decide by `issueKind` alone/);
-  });
-});
-
-describe('review.md quotes the lines of the scenario proof that it judges', () => {
-  it.each([NO_PER_ISSUE_SCENARIOS, NO_SCENARIO_OPENED_A_PAGE])('quotes "%s" verbatim', (line) => {
-    expect(prompt).toContain(`\`${line}\``);
-  });
-
-  it('applies the no-page rule only to an issue that has per-issue scenarios, so that the issue kind decides alone otherwise', () => {
-    const evidence = section(EVIDENCE);
-
-    expect(evidence).toContain(`\`${NO_SCENARIO_OPENED_A_PAGE}\``);
-    expect(evidence).toContain(`does not say \`${NO_PER_ISSUE_SCENARIOS}\``);
   });
 });
 

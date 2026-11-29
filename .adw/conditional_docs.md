@@ -8,12 +8,16 @@
     - adws/core/__tests__/testReportParser.test.ts
     - adws/core/__tests__/testVerdict.test.ts
     - adws/core/__tests__/resolveVerdict.test.ts
+    - adws/core/__tests__/testReportParser*.test.ts
   - Conditions:
     - When working on JUnit XML parsing, test verdict derivation, or scenario proof pass/fail resolution
     - When working on `testReportParser.ts`, `testVerdict.ts`, or `resolveVerdict.ts`
     - When debugging why a test phase verdict is wrong, how JUnit reports are aggregated, or the missing-vs-unparseable report ambiguity
+    - When working on cucumber's bare `<failure/>` (undefined/pending scenarios), the `incomplete` flag on `TestCaseResult`/`TestReport`, or why a scenario with an undefined step fails the scenario proof and enters the fix loop now that no step-definition phase exists
+    - When building `TestCaseResult` or `TestReport` literals in tests (both need the `incomplete` field)
   - Decisions:
     - 0043
+    - 0067
 
 - app_docs/feature-9gjajh-hash-and-versioning.md
   - Owns:
@@ -117,6 +121,13 @@
     - adws/triggers/retryHandler.ts
     - adws/triggers/perIssueScenarioSweep.ts
     - adws/triggers/perIssueSweepPersist.ts
+    - adws/triggers/perIssueSweepStepUsage.ts
+    - adws/core/scenarioDirectories.ts
+    - adws/core/unusedStepReport.ts
+    - adws/core/unusedStepIssueBody.ts
+    - adws/core/cucumberJvmUnusedReport.ts
+    - adws/core/playwrightBddUnusedReport.ts
+    - adws/core/stepDefinitionSources.ts
     - adws/triggers/scanAuthQueue.ts
     - adws/triggers/devServerJanitor.ts
     - adws/triggers/cloudflareTunnel.tsx
@@ -124,6 +135,8 @@
   - Conditions:
     - When working on issue dependency checks, issue eligibility for ADW, issue-opened routing, auto-merge/cancel/retry handlers, auth queue scanning, dev server janitor, Cloudflare tunnel, or shutdown trigger
     - When working with the 14-day per-issue scenario retention sweep (`runPerIssueScenarioSweep`) or its persist orchestration (`perIssueSweepPersist.ts`) in `adws/triggers/`
+    - When working on the sweep's configured directories (`resolveScenarioDirectories`, `isWithinDirectory`), the unused step report (`resolveStepUsageReader`, cucumber-js `usage-json` dry run, cucumber-jvm `unused` plugin dry run and `locateJvmStepDefinition`, playwright-bdd `bddgen export --unused-steps`, `readStepDefinitionSources`, `unusedStepDefinitions`, `remainingUnusedStepDefinitions`, `stepFilesStillUsed`), or the unused step definition removal chore (`buildUnusedStepIssue`, `Reconciles: unused-step-definitions`, `reconcileUnusedStepIssue`, `perIssueSweepStepUsage.ts`)
+    - When troubleshooting why the sweep kept a step-definition file, skipped the usage report ("not supported for BDD framework", "step usage report unavailable"), dropped an unlocated cucumber-jvm definition, or filed / did not file an `adw:chore` removal issue
     - When a merge fails with a stale or misleading forge error ("not mergeable", "behind", "dirty"), or when working on the auto-merge loop's local merge check (`checkLocalMerge`), stale-mergeability retry (`STALE_MERGE_RETRY_DELAYS_MS`), `MergeOutcome`, the `## ADW Merge Blocked` comment (`mergeBlockedComment.ts`), or adwMerge's `merge.log`
     - When adwMerge re-runs `@regression` and `@adw-{issue}` on the branch merged with the base (`bringBaseIn`, `baseMovedPast`, `rerunScenariosOnMergedBranch`, `postMergeVerdict`), parks `human_gated` / `post_merge_bdd_red`, or when `## Retry` must resume such a park in place, or the janitors must not sweep a live merge run (`isIssueLockHeldByLiveProcess`)
     - When working on region-overlap serialization/detection (`regionOverlap.ts`, `regionOverlapSignals.ts`) or resume-spawn resolution (`adws/core/resolveResumeSpawn.ts`)
@@ -139,6 +152,7 @@
     - 0048
     - 0049
     - 0055
+    - 0068
 
 - README.md
   - Conditions:
@@ -156,7 +170,6 @@
     - adws/phases/scenarioTestFixLoop.ts
     - adws/phases/scenarioFixPhase.ts
     - adws/phases/unitTestPhase.ts
-    - adws/phases/stepDefPhase.ts
     - adws/core/checkRunner.ts
     - adws/core/__tests__/checkRunner*.test.ts
     - adws/phases/__tests__/unitTestPhase*.test.ts
@@ -189,8 +202,12 @@
     - adws/core/__tests__/fixRoundGuard*.test.ts
     - adws/core/__tests__/staticCheckFixLoop*.test.ts
     - adws/core/__tests__/unifiedDiff*.test.ts
+    - adws/core/boundaryList.ts
+    - adws/core/__tests__/boundaryList.test.ts
+    - adws/phases/boundaryTagGate.ts
+    - adws/phases/__tests__/boundaryTagGate.test.ts
   - Conditions:
-    - When working on scenario writing, scenario test execution, scenario fix loop, unit test, or step def phases in `adws/phases/`
+    - When working on scenario writing, scenario test execution, scenario fix loop, or unit test phases in `adws/phases/`
     - When working on the static-check gate (`adws/core/checkRunner.ts`: `runStaticChecks`, `runShellCommand`, `CheckVerdict`) that runs type check, additional type checks, lint and build by exit code before the unit-test run
     - When a red static check should be fixed by the static-check fix loop (`runStaticCheckFixLoop`, `staticCheckGate.ts`, `staticCheckFixRound.ts`) rather than end the run, `unitTests: false` should still run the checks, or `.claude/commands/test.md` is expected to run only the unit-test command
     - When working on the fix-round guard (`evaluateFixRound`, `buildFixRoundGuardConfig`, `FRAMEWORK_SUPPRESSION_PATTERNS`, `PROTECTED_PATH_RULES`, `parseUnifiedDiff`), the `## Suppression Patterns` section of `.adw/commands.md`, or a fix round rejected for adding a suppression comment or editing protected configuration
@@ -203,6 +220,8 @@
     - When a `.worktrees/base-issue-<N>-<adwId>` checkout is left behind or removed
     - When the scenario phase does not start its dev server, reports `devServer: failed`, or starts a server the repository did not declare (`readDeclaredDevServer`, `declaredDevServer.ts`, `ScenarioTestPhaseResult.devServer`), or the fix loop hands a failed start back instead of calling the scenario fix agent
     - When working on the scenario-authoring skip gate (`scenarioPhase.ts`) or its downstream review-proof-tag consequence
+    - When working on the declared boundary list (`## Real Boundaries` in `.adw/scenarios.md`, `parseBoundaryList`, `checkBoundaryTags`, `withoutBoundaryTags` in `adws/core/boundaryList.ts`) or the `@boundary-<name>` scenario tag
+    - When the scenario test phase fails an `@adw-{issue}` scenario for a missing or undeclared boundary tag before any scenario runs (`runBoundaryTagGate`, `boundaryTagGate.ts`), skips the check because the target has no list, or the fix loop cannot correct a boundary tag
   - Decisions:
     - 0014
     - 0018
@@ -213,6 +232,7 @@
     - 0059
     - 0060
     - 0062
+    - 0067
 
 - app_docs/feature-9gjajh-bdd-regression-suite.md
   - Owns:
@@ -226,12 +246,12 @@
   - Conditions:
     - When working on the BDD regression scenario suite, vocabulary registry, or step definition registry in `features/regression/`
     - When working on the artefact-only contract of the shared Then/When steps (T1 state-file lookup, T5 `World.lastExitCode`, W1/W10 failing without the subprocess harness, never reporting pending) or the rot-detection rubric forbidding source-reading steps
-    - When manually promoting a `features/per-issue/` scenario into `features/regression/` (direct relocation: `git mv` feature + step-def, add `@regression` tag, register vocabulary phrases)
+    - When working a promotion implementation issue (`regression-promotion`) that moves the approved scenarios of a Promotion Proposal from `features/per-issue/` into `features/regression/`: each scenario on its own, never a whole feature file, tagged `@regression` without its per-issue tags, reworded to the vocabulary registry with a new phrase registered only when none fits, and with the step definitions it needs moved out of the `feature-<issue>.*` files
     - When working on the full-pipeline smoke scenarios (`adw_chore_diff_verdicts`, `adw_sdlc_happy_path`, `pause_resume_rate_limit`) that run real `adwChore`/`adwSdlc` subprocesses, their `byCommand` manifests (`safe-verdict.json`, `regression-possible-verdict.json`, `adw-sdlc-happy.json`, `rate-limit-pause-resume.json`), or the harness's `agents/paused_queue.json` snapshot and restore
     - When working on the promoted rate-limit detection scenario (`features/regression/rate-limit/feature-907.feature`, `feature-907.steps.ts`, `@rate-limit-detection`, vocabulary phrases W-RD1/T-RD1–11) covering the limit type and reset time carried through the stream parser, `RateLimitError` and the pause-queue probe, authentication failures reported as confirmed failures, and the order-independent `CLAUDE_CODE_PATH` restore
     - When working on the promoted in-process rate-limit wait scenario (`features/regression/rate-limit/feature-912.feature`, `feature-912.steps.ts`, `@rate-limit-in-process-wait`, vocabulary phrases G-RW/W-RW/T-RW) covering the wait policy, announced waits, heartbeat and spawn lock liveness while waiting, and the pause-path fallback, or the hung-detector probe's timing (`TEST_HUNG_THRESHOLD_MS`, `WAIT_SUSPEND_REAL_MS`, the `setImmediate` yield before the probe, flaky `not reported hung` failures in the Docker leg)
     - When working on the promoted webhook cron-on-every-event scenario (`features/regression/webhook/cron_on_every_event.feature`, `webhookCronSteps.ts`, `@webhook`) or the shared launch recorder (`features/regression/support/launchRecorder.ts`, the `bunx` shadow on `PATH`)
-    - When working on the real-process smoke scenarios (`features/regression/smoke/cron_trigger_spawn.feature`, `cancel_directive.feature`, `promotion_threshold_auto_ramp.feature`): the cancel directive's webhook target (`support/webhookTarget.ts`, `cancelDirectiveSteps.ts`, `deliverPayload`'s `EventBoundaryMinter`, `mockForgeProviders`' `fetchComments`/`getIssueTitle`/`deleteComment`), the promotion fixtures (`promotionSweepSteps.ts`, `test/fixtures/scenarios/promotion/**`, `commitOnDefaultBranch`, G-SP3–G-SP5), or the `<name>-smoke-<N>` adwId shape
+    - When working on the real-process smoke scenarios (`features/regression/smoke/cron_trigger_spawn.feature`, `cancel_directive.feature`): the cancel directive's webhook target (`support/webhookTarget.ts`, `cancelDirectiveSteps.ts`, `deliverPayload`'s `EventBoundaryMinter`, `mockForgeProviders`' `fetchComments`/`getIssueTitle`/`deleteComment`), the promotion fixtures (`test/fixtures/scenarios/promotion/**`, `commitOnDefaultBranch`), or the `<name>-smoke-<N>` adwId shape
     - When working on the promoted plan-worktree scenarios (`features/regression/plan-commit/feature-930.feature`, `feature-1077.feature`, `@plan-worktree-only`, `@specs-ignored-in-worktree`), worktree setup's `specs/` ignore (`ignoreSpecsInWorktree`) under `@regression`, the `adwSdlc` scenario's T-SP7/T-SP8 in `feature-1077.steps.ts`, or their step-definition closure (`feature-930.steps.ts`, `feature-930-worktree-setup.steps.ts`, `feature-930-plan-fixture.ts`, `feature-930-fixtures.ts`), including the Claude CLI stand-in's order-independent `CLAUDE_CODE_PATH` restore when the `@regression` teardown runs before a step file's own `After` hook
     - When working on the promoted cost-records scenario (`features/regression/cost/feature-936.feature`, `@cost-records`): its `feature-936-*` step definitions, the `drivers/feature-936-*-driver.ts` child processes, reported vs computed cost, the cost API's `reported_cost_usd`/`computed_cost_usd`, or Worker deploy change detection
     - When working on the promoted dead-orchestrator takeover scenario (`features/regression/takeover/feature-959.feature`, `@dead-orchestrator-takeover`), its `feature-959*` step definitions, the shared `feature-796.steps.ts`/`feature-820.steps.ts`/`feature-932-world.ts` now in `features/regression/step_definitions/`, or vocabulary phrases G-DT/W-DT/T-DT
@@ -450,25 +470,33 @@
 
 - app_docs/feature-9gjajh-promotion-system.md
   - Owns:
-    - adws/core/promotionTagState.ts
-    - adws/triggers/promotionSweep.ts
-    - adws/triggers/promotionSweepDefaults.ts
-    - adws/core/promotionSweepDecider.ts
-    - adws/core/promotionReconcileLink.ts
-    - adws/core/promotionIssueBody.ts
     - adws/promotion/**
-    - adws/phases/promotionRotAdvisory.ts
-    - adws/phases/rotAdvisoryFormat.ts
-    - adws/agents/rotAnalysisAgent.ts
     - .claude/commands/promote_regression_vocabulary.md
+    - adws/agents/proposalAnalysisAgent.ts
+    - adws/triggers/promotionProposal*.ts
+    - adws/triggers/promotionDecision*.ts
+    - adws/triggers/regressionAudit*.ts
+    - adws/agents/regressionAuditAgent.ts
+    - adws/adwRegressionAudit.tsx
+    - .claude/commands/audit_regression_suite.md
   - Conditions:
-    - When working on scenario promotion scoring, threshold ramping, vocabulary/scenario parsing, or promotion stats loading in `adws/promotion/`
-    - When working on promotion tag-state tracking (`adws/core/promotionTagState.ts`)
-    - When working on the promotion cron sweep — originate/decline/redrive/withdraw, tracking-issue reconcile, the plan → land → settle flow, marker delivery through the `chore/promotion-sweep` pull request, or the #734-shaped promotion issue body (`adws/triggers/promotionSweep.ts`, `promotionSweepDefaults.ts`, `adws/core/promotionSweepDecider.ts`, `promotionReconcileLink.ts`, `promotionIssueBody.ts`)
-    - When troubleshooting a promotion threshold stuck at 3 (merged-promotion-PR numerator, `features/per-issue` pathspec denominator) or a promotion issue filed without its `@promotion-suggested` marker on the default branch
-    - When working on the rot/reuse advisory PR comment (`adws/phases/promotionRotAdvisory.ts`, `rotAdvisoryFormat.ts`, `adws/agents/rotAnalysisAgent.ts`, `.claude/commands/promote_regression_vocabulary.md`)
+    - When working on the weekly Promotion Proposal: the cron pass (`runPromotionProposalPass`, `runPromotionProposalTick`, `PROMOTION_PROPOSAL_INTERVAL_CYCLES` / `PROMOTION_PROPOSAL_INTERVAL_DAYS`), its checkout, candidate selection, or filing with `adw:none` and the `promotion-proposal` label
+    - When building or reading a proposal body (`buildProposalBody`, `readProposalCandidates`, `tickedCandidates`, `buildPromotionProposal`, the `adw-candidate` marker / `candidateMarker`) or its generic keyed layer (`CandidateKeying`, `buildKeyedProposalBody`, `readKeyedCandidates`, `NOMINATION_KEYING`, `AUDIT_SCENARIO_KEYING`)
+    - When working on the Regression Suite audit command (`adws/adwRegressionAudit.tsx`, `runRegressionAudit`, `MAX_AUDIT_BATCH_SCENARIOS`, the `chore/regression-audit` checkout), the audit issue (`regressionAuditScenarios`, `buildRegressionAudit`, `readAuditScenarios`, `missingAuditPages`, the `adw-audit-scenario` / `adw-audit-page` markers, page comments), or `readRegressionScenarioFiles`
+    - When working on the audit agent (`runRegressionAuditAgent`, `extractRegressionAudits`, `/audit_regression_suite`) or a scenario's execution level, covering unit test or keep/remove recommendation
+    - When acting on the owner's decision on a Regression Suite audit: `decideAudit`, `auditActions`, `openAuditOf`, `AuditUnchangedReason`, `buildAuditDecisionComment`, the daily `runRegressionAuditDecisionPass` / `runRegressionAuditDecisionTick`, or the removal chore (`buildAuditRemovalIssue`, `auditRemovalIssueFor`, `Removes: Regression Suite audit #N`, `REGRESSION_AUDIT_REMOVAL_LABELS`), or why an audit never expires
+    - When working on the label-parameterised forge listings (`listDecisionIssues`, `listLabelledIssues`, `listRegressionAudits`, `listAuditRemovalIssues`, `fileLabelledIssue`) or the `regression-audit` / `regression-audit-removal` labels
+    - When acting on the owner's decision on a Promotion Proposal: the promotion decider (`decidePromotion`, `ProposalState`, `DeclineReason`, `proposalActions`), approval by closing as completed with ticks, decline by closing as not planned or with nothing ticked, or the 30-day expiry and ADW's close of an expired proposal
+    - When working on the daily decision pass (`runPromotionDecisionPass`, `runPromotionDecisionTick`, `PROMOTION_DECISION_INTERVAL_CYCLES`), the `adw-proposal-decision` record comment, or a proposal being acted on twice or never across cron restarts
+    - When working on the promotion implementation issue (`buildPromotionImplementationIssue`, `implementationIssueFor`, the `Promotes: Promotion Proposal #N` marker line, `PROMOTION_IMPLEMENTATION_LABELS` `adw:chore` + `regression-promotion`), or its unattended chore run and merge without `hitl`
+    - When working on declining Nominations (`declineNominations`, `featureOfCandidate`, the `chore/nomination-decline` pull request) or reading a proposal's close reason through the forge search's `reason:` qualifiers (`listDecisionProposals`, `closeReasonOf`)
+    - When working on the Per-Issue Sweep's exemption for candidates of an undecided Promotion Proposal or an open implementation issue (`readSweepExemptCandidates`, `sweepExemptCandidates`, `readExemptCandidates`, `keptForPromotion`, `readSweepExemptIssues`), or a nominated scenario or its step definitions being kept or swept
+    - When working on Nominations: the `@nominated` / `@nomination-declined` tags, `collectNominations`, `NominationState`, or `readPerIssueScenarioFiles` reading Per-Issue Scenario files from a default-branch checkout
+    - When working on the proposal analysis: `runProposalAnalysisAgent`, `extractProposalAnalyses`, the `/promote_regression_vocabulary` command or the `promote-regression-vocabulary` skill
+    - When an issue carries the `regression-promotion` label, which skips the scenario-writing phase (`shouldSkipScenarioAuthoring`) and makes the review treat it as `ReviewIssueKind.Promotion`
+    - When working on the vocabulary registry parser or the scenario parser in `adws/promotion/` (`parseVocabulary`, `parseScenarios`), including scenarios nested in `Rule:` blocks
   - Decisions:
-    - 0049
+    - 0068
 
 - app_docs/feature-9gjajh-cost-tracking.md
   - Owns:
@@ -557,7 +585,6 @@
     - .claude/commands/feature.md
     - .claude/commands/find_issue_dependencies.md
     - .claude/commands/generate_branch_name.md
-    - .claude/commands/generate_step_definitions.md
     - .claude/commands/implement.md
     - .claude/commands/install.md
     - .claude/commands/patch.md
@@ -578,14 +605,28 @@
     - adws/__tests__/adwInitPrompt.test.ts
     - adws/__tests__/adwInitPrompt.mobile.test.ts
     - adws/__tests__/adwInitPrompt.helpers.ts
-    - adws/__tests__/generateStepDefinitionsPrompt.test.ts
+    - adws/__tests__/scenarioWriterPrompt.test.ts
+    - adws/__tests__/implementTddPrompt.test.ts
+    - adws/__tests__/reviewPrompt.test.ts
+    - adws/__tests__/reviewPrompt.scenarios.test.ts
+    - adws/__tests__/reviewPrompt.helpers.ts
+    - adws/__tests__/adwInitPrompt.boundaries.test.ts
+    - adws/__tests__/vocabularyTemplate.test.ts
+    - adws/__tests__/vocabularyScope.test.ts
+    - templates/vocabulary.md.template
   - Conditions:
     - When working on any Claude Code slash command in `.claude/commands/` (except `/document` which is owned by the registry module doc) or any skill in `.claude/skills/` or hook in `.claude/hooks/`
-    - When working on `adw_init` output (descriptor fields, `.github/adw.yml` creation, Comments guideline entry), the descriptor-driven `generate_step_definitions`/`scenario_writer` prompts, or the `unitTests` switch read by `/feature` and `implement-tdd`
+    - When working on `adw_init` output (descriptor fields, `.github/adw.yml` creation, Comments guideline entry), the descriptor-driven `scenario_writer` prompt and `implement-tdd`'s `step-definitions.md`, or the `unitTests` switch read by `/feature` and `implement-tdd`
     - When `adws/__tests__/adwInitPrompt.test.ts` fails on heredoc or Comments-entry drift
-    - When working on the descriptors `adw_init` writes for a hand-set `mobile:kotlincm` repository (Gradle `## Run Tests`/`## Run Build`, `:scenarios` run-by-tag commands, device-source sections in `project.md`, `## Scenario Run Contract` in `scenarios.md`) or the descriptor-mode device note in `generate_step_definitions.md` (`ADW_ANDROID_SERIAL`, `ADW_IOS_UDID`, `ADW_PROOF_DIR`, `android/`/`ios/` directories)
-    - When `adwInitPrompt.mobile.test.ts` or `generateStepDefinitionsPrompt.test.ts` fails
+    - When working on the descriptors `adw_init` writes for a hand-set `mobile:kotlincm` repository (Gradle `## Run Tests`/`## Run Build`, `:scenarios` run-by-tag commands, device-source sections in `project.md`, `## Scenario Run Contract` in `scenarios.md`) or the device rules in `implement-tdd`'s `step-definitions.md` (`ADW_ANDROID_SERIAL`, `ADW_IOS_UDID`, `ADW_PROOF_DIR`, `android/`/`ios/` directories)
+    - When `adwInitPrompt.mobile.test.ts` fails
     - When working on the Behavioural Equivalence section of `/feature`, `/bug` or `/chore` (planners adding an old-versus-new comparison step for ports and rewrites), or when `planningCommandsPrompt.test.ts` fails
+    - When working on the layer rule (ADR-0067) in the prompts: Real Boundary wording, one scenario per acceptance criterion, the zero-scenario outcome of `/scenario_writer`, the `## Scenarios and Unit Tests` section of `/feature` and `/bug`, plan-sourced unit tests in `implement-tdd`, or `/review` Step 4's boundary-only blocker and zero-scenario judgement
+    - When working on the `## Nomination` section of `/scenario_writer` (at most one `@nominated` scenario per issue, none by default, `@nomination-declined` never re-nominated) or its pins in `scenarioWriterPrompt.test.ts`
+    - When `scenarioWriterPrompt.test.ts`, `implementTddPrompt.test.ts`, `reviewPrompt.test.ts` or `reviewPrompt.scenarios.test.ts` fails
+    - When working on the `## Real Boundaries` section `adw_init` writes into `.adw/scenarios.md` from the application type (fixed `cli`/`http`/`package`/`browser`/`app` entries, preserved when present, left out when the type is undecided)
+    - When working on `templates/vocabulary.md.template` (its `## Scope` statement that the vocabulary binds the Regression Suite only, `## Execution at a Real Boundary`, no in-process execution pattern) or `adw_init`'s copy-only-when-absent vocabulary copy and examples-block drafting
+    - When `adwInitPrompt.boundaries.test.ts`, `vocabularyTemplate.test.ts` or `vocabularyScope.test.ts` fails
   - Decisions:
     - 0005
     - 0014
@@ -601,6 +642,9 @@
     - 0050
     - 0054
     - 0064
+    - 0066
+    - 0067
+    - 0068
 
 - app_docs/feature-9gjajh-bdd-per-issue.md
   - Owns:
@@ -634,6 +678,8 @@
     - When working on root-level configuration: `package.json`, `tsconfig.json`, `biome.json`, `vitest.config.ts`, `README.md`, `.github/` workflows, `UBIQUITOUS_LANGUAGE.md`, `known_issues.md`, or `.adw/` project metadata files
     - When working on `.github/dependabot.yml` (the `@paysdoc/devplatform` version-update config) or `.github/adw.yml` (the ADW policy switches file)
     - When troubleshooting why a Dependabot bump PR was or wasn't picked up by ADW's triggers
+    - When updating `README.md` or `UBIQUITOUS_LANGUAGE.md` so they describe the current pipeline (scenarios only at a declared Real Boundary, single-pass Alignment instead of Plan Validation, build agent as sole step-definition author, Promotion only through a human-decided Promotion Proposal)
+    - When working on ADW's own `## Real Boundaries` list in `.adw/scenarios.md` or the Testing bullet of `.adw/coding_guidelines.md`
   - Decisions:
     - 0005
     - 0009
@@ -646,6 +692,7 @@
     - 0051
     - 0054
     - 0057
+    - 0067
 
 - app_docs/feature-9gjajh-document-phase.md
   - Owns:
@@ -915,7 +962,7 @@
     - adws/adwBuildHelpers.ts
     - adws/index.ts
   - Conditions:
-    - When working on single-issue orchestrators: `adwBuild`, `adwPlan`, `adwTest`, `adwMerge`, `adwChore`, `adwPatch`, `adwPrReview`, `adwDocument`, `adwPromotionSweep`, `adwUpgrade`, `adwClearComments`
+    - When working on single-issue orchestrators: `adwBuild`, `adwPlan`, `adwTest`, `adwMerge`, `adwChore`, `adwPatch`, `adwPrReview`, `adwDocument`, `adwUpgrade`, `adwClearComments`
     - When working on top-level `adws/index.ts` exports or `adwBuildHelpers.ts`
     - When working on `adwChore`'s diff-judge escalation, its failed-review stop (`review_failed`, no document/PR/approval), or its injectable entry point (`executeChore`, `ChorePhases`), or a failed dev-server start that escalates a `safe` chore into the review loop
   - Decisions:
@@ -1042,11 +1089,10 @@
     - adws/agents/bddScenarioRunner.ts
     - adws/agents/scenarioAgent.ts
     - adws/agents/scenarioFidelityAgent.ts
-    - adws/agents/stepDefAgent.ts
     - adws/agents/testAgent.ts
     - adws/agents/testRetry.ts
   - Conditions:
-    - When working on BDD scenario runner, scenario writer agent, scenario fidelity agent, step def generation agent, test agent, or test retry in `adws/agents/`
+    - When working on BDD scenario runner, scenario writer agent, scenario fidelity agent, test agent, or test retry in `adws/agents/`
   - Decisions:
     - 0014
     - 0043

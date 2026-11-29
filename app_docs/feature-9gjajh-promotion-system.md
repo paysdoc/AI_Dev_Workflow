@@ -2,135 +2,289 @@
 
 ## Overview
 
-The promotion system carries a per-issue BDD scenario in `features/per-issue/feature-N.feature` from scoring through tag-state tracking, an automated cron sweep, and a human-reviewed advisory comment, until it is manually relocated into `features/regression/`. `adws/promotion/` is the pure scoring library that parses `.feature` files and the vocabulary registry and scores scenarios against a deterministic, auto-ramping threshold; `adws/core/promotionTagState.ts` tracks each file's on-disk promotion marker; `adws/triggers/promotionSweep.ts` and its decider/reconcile/issue-body/defaults helpers form the automated sweep that originates, declines, redrives, or withdraws promotion candidates and reconciles them against their tracking issues; and `adws/phases/promotionRotAdvisory.ts` posts a non-blocking rot/reuse advisory comment once a promotion issue reaches a PR. The sweep never performs the `features/per-issue/` → `features/regression/` relocation itself — that step is done by hand, or by the normal SDLC pipeline once the promotion issue it files is picked up.
+Promotion moves a Per-Issue Scenario from `features/per-issue/` into the Regression Suite under `features/regression/`. Under ADR-0068 it is a deliberate human decision. The scenario agent may nominate a scenario (`@nominated`). Once a week, ADW gathers each repository's open Nominations into one Promotion Proposal issue, with an agent-written analysis per candidate, and the owner decides by ticking checkboxes and closing it. A daily decision pass then acts on that decision: it files one unattended `adw:chore` implementation issue for the approved candidates and declines the rest, which the Per-Issue Sweep later removes. Nothing in ADW scores scenarios.
+
+The same proposal mechanism decides the one-off Regression Suite audit. The owner starts `adws/adwRegressionAudit.tsx` by hand for one repository. An agent classifies every regression scenario as driving a Real Boundary or running in-process, names its covering unit test and recommends keep or remove. ADW files the result as one `adw:none` audit issue with "keep" boxes ticked in advance. Once the owner closes it as completed, the daily audit decision pass files one `adw:chore` removal issue for the unticked scenarios. An audit never expires.
+
+The module covers:
+
+- the Nomination tags and their collector, and the Per-Issue Scenario file reader;
+- the pure proposal body (generic over a candidate keying) and the pass-decision modules;
+- the weekly cron pass that files the proposal;
+- the pure promotion decider with its audit rules, and the decision record;
+- the implementation issue and the Nomination decline;
+- the daily promotion and audit decision passes;
+- the Regression Suite audit: the inventory and issue, the removal issue, the command and its agent;
+- the analysis agent with its `/promote_regression_vocabulary` command and `promote-regression-vocabulary` skill;
+- the Per-Issue Sweep's exemption for candidates of undecided proposals and open implementation issues;
+- the `promotion-proposal`, `regression-promotion`, `regression-audit` and `regression-audit-removal` labels;
+- two generic parsers.
 
 ## Responsibilities
 
-**Scoring (`adws/promotion/`)**
+**Nomination (`adws/promotion/nominationCollector.ts`, `perIssueScenarioFiles.ts`)**
 
-- Parse `.feature` file content into typed `Scenario` objects (tags, steps, line positions) using the Cucumber Gherkin parser via `scenarioParser.ts`.
-- Parse the vocabulary registry markdown from `features/regression/vocabulary.md` via `vocabularyParser.ts`.
-- Score each scenario against the `VocabularyRegistry` via `promotionScorer.ts`, producing a `ScoreResult` with a numeric total and a breakdown across three dimensions: `surfaceMatch`, `executionPattern`, and `phaseCount`.
-- Compute the dynamic promotion threshold via `promotionThreshold.ts` based on rolling 90-day stats: bootstraps at 3 when no history exists and ramps linearly up to 7 as the promoted-to-total ratio approaches 50%.
-- Load promotion stats (90-day promoted count and per-issue scenario count) via `promotionStatsLoader.ts`: the numerator counts the merge dates returned by the injected `listPromotionMergeDates()` that fall on or after `now − 90 days` (one date per closed `regression-promotion` issue whose pull request merged), and the denominator counts the `+Scenario:` lines that a `git log -p` over the plain `features/per-issue` directory pathspec adds inside `.feature` sections of the patch (a step-definition fixture that embeds Gherkin, e.g. `feature-853.steps.ts`, is not counted).
-- Re-export the scoring/threshold/parsing surface through `adws/promotion/index.ts` for consumers like `promotionSweep.ts`.
+- `NOMINATION_TAG` (`@nominated`) records a Nomination. `NOMINATION_DECLINED_TAG` (`@nomination-declined`) records the owner's decline. The scenario agent writes `@nominated` as the `## Nomination` section of `.claude/commands/scenario_writer.md` instructs, and `adws/__tests__/scenarioWriterPrompt.test.ts` pins that prompt against these same constants.
+- `collectNominations({ features, getMergedAt, openProposalCandidates? })` returns the nominated and declined scenarios of merged issues, each as a `Nomination` (`issueNumber`, `scenarioName`, `featurePath`, `state`). A file belongs to issue `N` only when its basename is `feature-<N>.feature`.
+- `NominationState`: `Declined` when the scenario carries `@nomination-declined`. Otherwise it is `InOpenProposal` when an `openProposalCandidates` entry has the same issue number and exact scenario name, and `AwaitingProposal` when none does.
+- `getMergedAt` is called once per distinct issue with a tagged scenario. `null` or a rejected lookup means not merged.
+- `readPerIssueScenarioFiles(checkoutPath)` reads the `.feature` files under the `## Per-Issue Scenario Directory` that the checkout's own `.adw/scenarios.md` declares. It returns repo-relative paths, or `[]` when the section or the directory is absent. It never falls back to `## Scenario Directory`.
 
-**Tag state (`adws/core/promotionTagState.ts`)**
+**Proposal body (`adws/promotion/proposalBody.ts`, pure)**
 
-- `parsePromotionTagState(content)`: reads a feature file's full text and returns its promotion state (`'none' | 'suggested' | 'declined'`), considering only Gherkin tag lines (a line where every whitespace-separated token starts with `@`) anywhere in the file — feature-level or scenario-level, placement-agnostic.
-- `serializePromotionTagState(content, target, opts)`: applies a target state to the feature-level tag line (the tag line directly above `Feature:`, created if absent, matching its indentation) idempotently — adds/replaces/strips the marker while preserving every non-marker token (e.g. `@adw-N`) and all other file bytes.
-- `isPromotionExempt(state)`: the pure exemption predicate — `true` only for `'suggested'`; `'declined'` and `'none'` are not exempt. Consumed by the 14-day per-issue scenario sweep (see `app_docs/feature-9gjajh-issue-routing-and-eligibility.md`) to decide whether a stale scenario is exempt from deletion.
+- Generic layer, parameterised by a `CandidateKeying<K>` (`markerOf`, `titleOf`, `keyIn`, `isSame`):
+  - `buildKeyedProposalBody(document, keying)` writes a heading, an intro, a checklist with one checkbox per `ProposalEntry<K>`, and then one block per entry with its sections.
+  - `readKeyedCandidates(body, keying)` returns every checkbox of that keying in body order, each once, with its tick state.
+  - `NOMINATION_KEYING` keys a Promotion Proposal by issue number and scenario name (`adw-candidate` marker, title `#<issue> · <name>`). `buildProposalBody(document)`, `readProposalCandidates(body)` and `tickedCandidates(body)` are that keying's wrappers. Their output equals that of the pre-keying module, which `proposalBody.equivalence.test.ts` checks against a legacy copy.
+  - `AUDIT_SCENARIO_KEYING` (in `regressionAudit.ts`) keys the Regression Suite audit by feature path and scenario name, with a tick meaning "keep".
+  - `shownScenarioName` and `truncatedText` are exported for the audit.
+- `buildPromotionProposal(candidates, date)` returns the `ProposalIssueSpec`:
+  - Title: `Promotion Proposal <YYYY-MM-DD>: <n> candidate(s)`, using the UTC date.
+  - Labels: `[adw:none, promotion-proposal]`, in that order.
+  - Each candidate gets the sections "Why it qualifies", "How it fits the Regression Suite" and "Overlap with the Regression Suite". With no overlaps, the last section reads "None found.".
+- A candidate line is a list bullet (`-`, `*`, `+`), possibly indented, followed by `[ ]`, `[x]` or `[X]`. It holds a hidden marker `<!-- adw-candidate:<issue>:<encodeURIComponent(name)> -->` (`PROPOSAL_CANDIDATE_MARKER`), and the last marker on the line is the key.
+- The visible name is a code span (the `codeSpan` helper of `unusedStepIssueBody.ts`). An empty name is shown as `(unnamed scenario)`.
+- `isSameCandidate(a, b)` compares issue number and exact scenario name.
 
-**Sweep lifecycle (`adws/triggers/promotionSweep.ts` + helpers)**
+**Pass decisions (`adws/promotion/proposalPassDecision.ts`, pure)**
 
-- `runPromotionSweep(deps)` — the non-fatal, dependency-injected imperative shell (mirrors `runPerIssueScenarioSweep` and `runDocsIndexSweep`). `PromotionSweepDeps.boundary` is a **required** `LaunchBoundary` field; the shell builds its production defaults once via `makeDefaultDeps(deps.boundary, getBase)`, where `getBase` lazily creates the dedicated sweep worktree at most once (`prepareSweepBase(deps.boundary, PROMOTION_SWEEP_SPEC)`, branch `chore/promotion-sweep`) and a `finally` tears it down on every exit path. It then runs three phases. **PLAN** (pure: reads and decides, writes nothing) lists tracked per-issue files, scores each via the scorer/threshold above, reconciles against an ALL-STATE `regression-promotion` issue listing, calls the decider, and records each candidate's action plus, for `originate`/`decline`/`withdraw`, a `MarkerWrite`. **LAND** makes one `persistMarkers` call for all the writes (none when no candidate needs one); a throw is logged and treated as not landed. **SETTLE** acts on the outcome: an originated candidate's promotion issue is filed only if the markers landed, `decline`/`withdraw` are reported only if they landed, and a `redrive` files its issue regardless because its marker is already on the default branch. When the landing fails, no originated issue is filed and no `originate`/`decline`/`withdraw` is reported, so the next sweep retries them. The shell performs no repo-identity resolution of its own, and is both hand-invokable (`bunx tsx adws/triggers/promotionSweep.ts [--target-repo owner/repo]`) and live in the cron loop via `runPromotionSweepTick`.
-- `decidePromotionAction(input)` (`adws/core/promotionSweepDecider.ts`) — pure lifecycle decider mapping `{ tagState, meetsThreshold, reconcile }` to a single `PromotionAction`: `originate | leave | done | decline | redrive | withdraw`.
-- `parsePromotesMarker` / `reconcilePromotionLink` / `reconcileFactFor` (`adws/core/promotionReconcileLink.ts`) — pure matcher that parses the `Promotes: feature-N` back-link line from a promotion issue's body, links a `feature-N` id to its canonical tracking issue (lowest-issue-number tie-break across ALL states), and classifies that tracker into the full `ReconcileFact` union: `no-issue | open | closed-unmerged | blocked` (`merged` is a defensive/forward-compat value only — see Gotchas).
-- `buildPromotionIssue(input)` (`adws/core/promotionIssueBody.ts`) — pure builder producing the `{ title, body, labels }` for the promotion issue: a `Promotes: feature-N` marker line, a #734-shaped relocation instruction (`git mv` of the feature + step-def files, add a feature-level `@regression` tag, remove the `@adw-` tags from the moved feature at feature and scenario level — a regression feature never carries a per-issue tag — and, where a `Before`/`After` hook in the moved step definitions is scoped to one of those `@adw-` tags, re-scope it to a descriptive tag added to the moved feature so the hook still runs, then register phrases in the vocabulary registry and prove `@regression` green), and the fixed label set `['adw:feature', 'regression-promotion', 'hitl']`. The body describes a per-issue scenario as one that only its own workflow's test phase runs (selected by its `@adw-N` tag), not as "input-only, never executed". Reused verbatim by both the `originate` and `redrive` paths.
-- `makeDefaultDeps(boundary, getBase)` (`adws/triggers/promotionSweepDefaults.ts`) — factory closing all nine production dependency implementations over the single passed `LaunchBoundary` and a lazily memoised `SweepBase` (`getBase`: the sweep worktree synced to fresh `origin/<default>` on `PROMOTION_SWEEP_SPEC`'s `chore/promotion-sweep` branch, distinct from `chore/scenario-sweep` and `chore/docs-index-sweep`). The worktree-backed helpers (`listPerIssueFeatures`, `readFeatureContent`, `listStepDefSiblings`, `scenariosConfig`, `loadVocabulary`, `loadStats`, `persistMarkers`) list, read, configure, score and write through `base.ctx`/`base.worktreePath` — never `ctx.basePath`, so the cron host's own checkout is neither read nor written — and fall back to empty or default values (`persistMarkers` to `false`) when `getBase()` returns `null`. `loadStats` pairs each CLOSED `regression-promotion` issue with the newest merged pull request whose body links it (`boundary.providers.codeHost.listMergedPullRequests(200)` + `bodyLinksIssue`) to feed the loader's `listPromotionMergeDates`. `persistMarkers(writes)` commits every marker write in the worktree (one `addAndCommitPaths` commit per file, never `git add -A`), pushes once, opens one pull request and merges it immediately through `persistCommitViaPr`, resolving `true` only when that pull request merged. `listPromotionIssues` and `fileIssue` call `boundary.providers.issueTracker`. Split out to keep `promotionSweep.ts` under the file-length guideline.
-- `listPromotionIssues` calls `issueTracker.listIssues({ fields: ['number', 'body', 'state', 'labels'], state: 'all', search: 'label:"regression-promotion"', limit: 200 })` — the all-state query is what lets the reconcile classifier distinguish a closed/blocked tracker from a genuinely missing one.
-- `fileIssue` calls `issueTracker.createIssue(spec.title, spec.body)`, which returns the new issue number directly, then applies every label in `spec.labels` via `issueTracker.applyLabel(issueNumber, label)`.
-- `runPromotionSweepTick(cycleCount, sweep?)` (`adws/triggers/trigger_cron.ts`) — the cron dispatch seam: on a cadence-eligible cycle (`cycleCount % PROMOTION_SWEEP_INTERVAL_CYCLES === 0`) it invokes the sweep inside a try/catch that logs and swallows any throw (including a transient git/gh failure during the sweep's un-guarded context setup). Off-cadence cycles are a no-op. `sweep` defaults to a bound thunk over the cron's own launch boundary (`boundPromotionSweep()`); when no launch boundary is available, the tick logs a warning and skips the pass instead of falling back to a cwd-derived identity. Called unconditionally every tick from `checkAndTrigger`, immediately after `runPerIssueScenarioSweepTick`.
+- `proposalPassBlocker(proposals, now, intervalDays)` returns `proposal_open` (the lowest open issue number) while any proposal is open. It returns `proposed_recently` while the newest dated proposal is younger than `intervalDays`. Otherwise it returns `null`.
+- `proposedCandidates(proposals)` returns every candidate that any listed proposal, open or closed, named, de-duplicated. `isOpenProposal` treats an absent state as open.
+- `candidateMarker(key)` (in `proposalBody.ts`) writes the hidden `adw-candidate` marker, which the implementation issue reuses for its scenario lines.
+- `selectProposalCandidates(nominations, alreadyProposed)` keeps the `AwaitingProposal` Nominations that no proposal named, in the collector's order. It caps them at `MAX_PROPOSAL_CANDIDATES` (12) and reports the rest as `deferred`.
 
-**Rot/reuse advisory (`adws/phases/promotionRotAdvisory.ts` + helpers)**
+**Weekly pass (`adws/triggers/promotionProposalPass.ts`, `promotionProposalDefaults.ts`, `promotionProposalIssues.ts`)**
 
-- `hasRegressionPromotionLabel(labels)` (`adws/core/adwLabels.ts`; lived in the now-deleted `adws/github/labelManager.ts` before #821) — pure predicate gating the whole step on the driving issue carrying the `regression-promotion` label (`ADW_REGRESSION_PROMOTION_LABEL`).
-- `runRotAnalysisAgent(feature, options)` / `extractRotVerdicts(output)` (`adws/agents/rotAnalysisAgent.ts`) — wraps the `/promote_regression_vocabulary` slash command via `runCommandAgent`, returning a `RotVerdict[]` (`{ step, keyword, reuse, rot, note }`). Tolerates fenced/prose-wrapped JSON output and coerces any out-of-range `rot` value to `'UNKNOWN'` rather than failing.
-- `formatRotAdvisoryComment(feature, verdicts)` (`adws/phases/rotAdvisoryFormat.ts`) — pure Markdown formatter: an advisory/non-blocking header plus a `| Step | Reuse | Rot | Note |` table, with a stable "no phrases analysed" fallback line for an empty verdict list.
-- `runPromotionRotAdvisory(context, deps)` / `executePromotionRotAdvisory(config)` (`adws/phases/promotionRotAdvisory.ts`, re-exported from `adws/phases/reviewPhase.ts`) — the orchestration: gates on the label, resolves the PR number and the promoted `feature-N` id (via `parsePromotesMarker` on the issue body), runs the analysis agent in the worktree, formats one comment, and posts it via `repoContext.codeHost.commentOnPullRequest`.
-- `.claude/commands/promote_regression_vocabulary.md` — the slash-command prompt that delegates to the `promote-regression-vocabulary` skill and constrains output to a bare JSON array (no prose, no edits).
+- `runPromotionProposalPass({ boundary, ...deps })` runs these steps:
+  1. List every proposal (`label:"promotion-proposal"`, state `all`, up to `PROPOSAL_LIST_LIMIT` 100, filtered to issues that really carry the label).
+  2. Check the blocker.
+  3. Check out the default branch read-only on the dedicated branch `chore/promotion-proposal`, removing any stale checkout first.
+  4. Collect the Nominations of merged issues (`defaultGetMergedAt` of the Per-Issue Sweep) and select the candidates.
+  5. Copy ADW's `.claude` commands and skills into the checkout and run the analysis there.
+  6. Build the proposal and file it.
+- It returns `filed` (issue number and candidates), `skipped` (`listing_failed`, `proposal_open`, `proposed_recently`, `no_checkout`, `no_nominations`) or `failed`.
+- `fileProposal` creates the issue and applies its labels in order. If a label cannot be applied, it closes the issue with a comment and throws, so an unlabelled proposal never stays open for the pipeline to pick up.
+- `runPromotionProposalTick(cycleCount, pass?)` in `trigger_cron.ts` gates the pass on `cycleCount % PROMOTION_PROPOSAL_INTERVAL_CYCLES === 0`. It skips the pass, with a log line, when no launch boundary exists, and logs and swallows any throw. Each tick runs it before the Per-Issue Sweep.
+
+**Promotion decider (`adws/promotion/promotionDecider.ts`, pure)**
+
+- `decidePromotion({ state, candidates, createdAt, now })` returns `wait`, `approve(approved, declined)` or `decline(reason, declined)`:
+
+  | `ProposalState` | Ticks | Age | Decision |
+  |---|---|---|---|
+  | `ClosedAsNotPlanned` | any | any | decline all (`DeclineReason.NotPlanned`) |
+  | `ClosedAsCompleted` | none | any | decline all (`NothingTicked`) |
+  | `ClosedAsCompleted` | some | any | approve the ticked, decline the rest |
+  | `Open` or `ClosedForUnreadReason` | any | ≥ 30 days | decline all (`Expired`) |
+  | `Open` or `ClosedForUnreadReason` | any | < 30 days, or no readable `createdAt` | wait |
+
+- `proposalStateOf(state, closeReason)` maps the forge state plus a `ProposalCloseReason` (`completed`, `not_planned`, `unread`) to a `ProposalState`.
+- `proposalActions(proposals, now)` returns the actions of one pass in ascending proposal number: `decide` for each undecided proposal whose decision is not `wait`, and `close_again` for a proposal whose record says `expired` but which is still open. A proposal with any other decision record yields nothing.
+- `sweepExemptCandidates(proposals, implementationIssues)` returns, de-duplicated, every candidate of a proposal without a decision record (open or closed) plus every scenario an open implementation issue names.
+- Audit rules. They take no age, so an audit never expires:
+  - `decideAudit({ state, scenarios })` returns one of three decisions:
+    - `ClosedAsNotPlanned` returns `unchanged(NotPlanned)`.
+    - `ClosedAsCompleted` with nothing unticked returns `unchanged(NothingUnticked)`.
+    - `ClosedAsCompleted` with some scenarios unticked returns `remove(kept, removed)`.
+    - `Open` and `ClosedForUnreadReason` return `wait`.
+  - `auditActions(audits)` returns, in ascending audit number, the decision of each audit without a decision record whose decision is not `wait`. A recorded audit yields nothing.
+  - `openAuditOf(audits)` returns the lowest open audit number, or `null`.
+
+**Decision record (`adws/promotion/proposalDecisionRecord.ts`, pure)**
+
+- `buildDecisionComment({ outcome, reason?, approved, declined, missing, implementationIssue })` writes the comment ADW leaves on an acted-on proposal: a summary line, the approved, missing (approved but no longer on the default branch) and declined lists, a note that declined scenarios now carry `@nomination-declined`, and the hidden marker `<!-- adw-proposal-decision:<approved|declined|expired> -->` (`PROPOSAL_DECISION_MARKER`).
+- `readDecisionRecord(comments)` returns the outcome of the first comment holding a marker, or `null`. An unknown outcome reads as `declined`. `hasDecisionRecord` is its boolean.
+- `<!--` and `-->` in scenario names are escaped, so a name can never forge a marker.
+- `buildAuditDecisionComment(input)` writes the audit's record. It takes either `removal_filed` (removal issue, kept, removed) or `unchanged` (reason, kept), and uses the same marker. `removal_filed` and `nothing_unticked` record `approved`; `not_planned` records `declined`. `readDecisionRecord` therefore reads both kinds.
+
+**Implementation issue (`adws/promotion/promotionImplementationIssue.ts`, pure)**
+
+- `buildPromotionImplementationIssue({ proposalNumber, approved })` returns a `ProposalIssueSpec`:
+  - Title: `chore: promote <n> scenario(s) into the Regression Suite from Promotion Proposal #<P>`.
+  - Body: the marker line `Promotes: Promotion Proposal #<P>` (`IMPLEMENTATION_ISSUE_MARKER_PREFIX`), a sentence that the PR merges without a further human gate, `## Scenarios to promote` with one task-list line per scenario carrying its `adw-candidate` marker and feature path, `## What to do` (move each scenario on its own, never a whole feature file; reword to the Vocabulary Registry and register a new phrase only when none fits; tag `@regression` and drop per-issue tags; move the needed step definitions out of the `feature-<issue>*` files; write no new scenario), and `## Touched Files`.
+  - Labels: `PROMOTION_IMPLEMENTATION_LABELS` = `[adw:chore, regression-promotion]`, in that order. Never `hitl`.
+- `implementationIssueFor(proposalNumber, issues)` returns the lowest-numbered issue, open or closed, whose body holds exactly that proposal's marker line.
+- `implementationIssueCandidates(issue)` reads the promoted scenarios back through `readProposalCandidates`. Ticks carry no meaning there.
+
+**Nomination decline (`adws/promotion/nominationDecline.ts`, pure)**
+
+- `declineNominations(content, scenarioNames)` rewrites `@nominated` to `@nomination-declined` on the named scenarios' own tag lines only (whole tags, CRLF-safe), leaving every other byte unchanged. Content the Gherkin parser rejects comes back unchanged.
+- `featureOfCandidate(features, key)` returns the `feature-<issue>.feature` file that still holds a scenario of exactly that name, or `null`.
+
+**Decision pass (`adws/triggers/promotionDecisionPass.ts`, `promotionDecisionDefaults.ts`)**
+
+- `runPromotionDecisionPass({ boundary, now?, log?, ...deps })` lists every proposal with `listDecisionProposals`, computes `proposalActions`, and acts on each action one at a time (all share the decline branch):
+  - **decide**: prepares a checkout of the default branch on `chore/nomination-decline` (`NOMINATION_DECLINE_BRANCH`, via `prepareSweepBase`), reads its Per-Issue Scenario files, acts, and always cleans the checkout up.
+    - **Approve**: the approved candidates still present on the default branch are promoted, the rest reported as `missing`. If `implementationIssueFor` finds an issue already filed it is reused; otherwise one is filed (none when nothing is present). Then the declined candidates are declined, and the record is posted.
+    - **Decline**: the declined candidates are declined and the record is posted. For `Expired` on an open proposal, the record must be read back before `closeIssue` is called; otherwise the outcome is `failed` and the proposal stays open.
+  - **close_again**: closes an open proposal already recorded as expired.
+- The decline lands as one commit through `persistCommitViaPr` (an immediately merged sweep PR, `nominationDeclineSpec`). `persistDeclines` returns `landed`, `nothing_to_change` (no edits, e.g. already declined or swept) or `failed`. Only `failed` fails the proposal.
+- `fileImplementationIssue` creates the issue and applies its labels in order. On a label failure it closes the issue with a comment and throws, so the next pass files a new one.
+- `recordDecision` posts the comment and returns true only once `fetchComments` shows a decision marker, because `commentOnIssue` swallows its own errors.
+- Outcomes: `skipped` (`listing_failed`, `nothing_to_decide`) or `acted` with one `approved`, `declined`, `closed_again` or `failed` per proposal. A failed proposal gets no record, so the next pass acts on it again.
+- `runPromotionDecisionTick(cycleCount, pass?)` in `trigger_cron.ts` gates on `cycleCount % PROMOTION_DECISION_INTERVAL_CYCLES === 0`, skips with a log line when no launch boundary exists, and logs and swallows any throw. It runs **after** the Per-Issue Sweep in each tick.
+
+**Forge listings (`adws/triggers/promotionProposalIssues.ts`, `regressionAuditIssues.ts`)**
+
+- `listDecisionIssues(issueTracker, label)` lists every issue carrying `label`, open or closed, with its comments. It adds two closed listings, by `reason:"not planned"` and by `reason:completed`. `closeReasonOf` prefers `not_planned` when an issue appears in both, and reads `unread` when it appears in neither. `listDecisionProposals` binds it to `promotion-proposal`, and `listRegressionAudits` to `regression-audit`.
+- `listLabelledIssues(issueTracker, label, state)` lists issues by `label:"<label>"`, filtered to those really carrying it. `listImplementationIssues` binds it to `regression-promotion`, and `listAuditRemovalIssues` to `regression-audit-removal` (state `all`).
+- `PROMOTION_PROPOSAL_SEARCH`, `PROPOSAL_NOT_PLANNED_SEARCH`, `PROPOSAL_COMPLETED_SEARCH` and `PROMOTION_IMPLEMENTATION_SEARCH` keep their values. `promotionProposalIssues.equivalence.test.ts` checks the listings against a legacy copy.
+- `fileLabelledIssue(issueTracker, spec, unlabelledComment, log, logLabel)` creates an issue and applies its labels in order. On a label failure it closes the issue with the comment and rethrows.
+- `readSweepExemptCandidates(issueTracker)` returns `sweepExemptCandidates` over all proposals and the open implementation issues.
+
+**Regression Suite audit issue (`adws/promotion/regressionAudit.ts`, `regressionScenarioFiles.ts`)**
+
+- `readRegressionScenarioFiles(checkoutPath)` reads the `.feature` files under the checkout's `## Regression Scenario Directory` (default `features/regression`). It returns repo-relative POSIX paths sorted by path, or `[]` when the directory does not exist.
+- `regressionAuditScenarios(features)` returns `{ scenarios, unparsed }`:
+  - `scenarios` holds one `AuditScenarioKey` (`featurePath`, `scenarioName`) per distinct scenario name, ordered by path and then by position. A Scenario Outline counts once and a Background never counts.
+  - `unparsed` lists the files the Gherkin parser rejects.
+- `buildRegressionAudit(audits, date)` returns `{ title, labels, pages }`:
+  - Title: `Regression Suite audit <YYYY-MM-DD>: <n> scenario(s)`.
+  - Labels: `[adw:none, regression-audit]`, in that order.
+  - Entries: one per `ScenarioAudit`, ticked when the recommendation is `keep`. Each has the sections "Execution level" (`Real Boundary <name>` or `In-process`), "Covering unit test" (or "None found.") and "Recommendation" (`Keep.`/`Remove.` and the reason).
+  - Paging: when the suite does not fit `MAX_AUDIT_PAGE_LENGTH` (60,000), the entries are packed greedily into pages. Page 1 is the description, which carries `<!-- adw-audit-page-count:N -->`. Pages 2..N are comments, each carrying `<!-- adw-audit-page:k -->`.
+- The marker is `<!-- adw-audit-scenario:<enc(featurePath)>:<enc(name)> -->` (`REGRESSION_AUDIT_SCENARIO_MARKER`). A key whose path is not a normalised repo-relative `.feature` path is ignored, so an edited marker cannot point the removal at another file.
+- `readAuditScenarios(body, comments)` reads the description and ADW's own page comments: for each page 2..count, the earliest comment holding that page's marker. Any other comment is ignored. Each scenario is read once, and it counts as ticked when any of its lines is ticked.
+- `missingAuditPages(pageCount, comments)` lists the pages 2..count whose marker no comment holds.
+- The reason is cut to `MAX_AUDIT_REASON_LENGTH` (800) characters and the covering test to `MAX_COVERING_TEST_LENGTH` (300).
+
+**Audit removal issue (`adws/promotion/regressionAuditRemoval.ts`, pure)**
+
+- `buildAuditRemovalIssue({ auditNumber, removed })` returns a `ProposalIssueSpec`:
+  - Title: `chore: remove <n> scenario(s) from the Regression Suite after Regression Suite audit #<A>`.
+  - Body, in order:
+    - the marker line `Removes: Regression Suite audit #<A>` (`AUDIT_REMOVAL_MARKER_PREFIX`);
+    - `## Scenarios to remove`, grouped by feature file;
+    - `## What to do`, which says to:
+      - delete the listed scenarios, and any feature file left empty;
+      - delete the step definitions no remaining feature file uses, with the helpers only they used, found with the BDD dry run;
+      - prune the Vocabulary Registry to the phrases still used;
+      - write no new scenario or unit test;
+    - `## Touched Files`.
+  - Labels: `REGRESSION_AUDIT_REMOVAL_LABELS` = `[adw:chore, regression-audit-removal]`. Never `hitl`.
+- `auditRemovalIssueFor(auditNumber, issues)` returns the lowest-numbered issue whose body holds exactly that audit's marker line.
+
+**Audit command (`adws/adwRegressionAudit.tsx`, `adws/triggers/regressionAuditRun.ts`, `regressionAuditRunDefaults.ts`)**
+
+- `bunx tsx adws/adwRegressionAudit.tsx [--target-repo owner/repo [--clone-url <url>]]`. Without `--target-repo` it audits ADW's own repository. It exits 0 only when an audit was filed with every page, and exits 1 on unknown arguments.
+- `runRegressionAudit({ boundary, now?, log?, ...deps })` never throws. It runs these steps:
+  1. List the audits. While one is open (`openAuditOf`), refuse.
+  2. Check out the default branch on `chore/regression-audit` (`REGRESSION_AUDIT_CHECKOUT_BRANCH`), removing any stale checkout first, and copy ADW's `.claude` assets into it.
+  3. Read the inventory. Refuse when a file fails to parse or there are no scenarios.
+  4. Run the audit agent in batches of `MAX_AUDIT_BATCH_SCENARIOS` (15), one after another. Each batch logs to `regression-audit-agent-<n>.jsonl` under one `regression-audit` adwId.
+  5. File page 1 with `fileLabelledIssue` and post the other pages as comments, then read the comments back.
+  6. Always remove the checkout.
+- Outcomes:
+  - `filed` (issue, scenarios, pages);
+  - `refused` (`listing_failed`, `audit_open`, `no_checkout`, `unreadable_feature`, `no_scenarios`);
+  - `failed` (`error`, or `incomplete` with `missingPages`; the owner then closes the audit as not planned and runs the command again).
+
+**Audit agent and command (`adws/agents/regressionAuditAgent.ts`, `.claude/commands/audit_regression_suite.md`)**
+
+- `runRegressionAuditAgent(scenarios, options)` runs `/audit_regression_suite` with one JSON array of `{ featurePath, scenarioName }`. It runs with no subprocess credential environment.
+- `extractRegressionAudits(scenarios)` requires exactly one entry per scenario, in order. Each entry is `{ featurePath, scenarioName, boundary, coveringUnitTest, recommendation, reason }`:
+  - `boundary` is `null` or a name for which `isBoundaryName` (`adws/core/boundaryList.ts`) holds.
+  - `recommendation` is `keep` or `remove`.
+  - `reason` must not be blank.
+  - A missing or blank `coveringUnitTest` reads as `null`.
+  - Every rejection becomes the `/correct_output` retry error (`regressionAuditSchema`).
+- The command traces each scenario's step definitions into the support code to name the Real Boundary they drive (from `## Real Boundaries` when declared), or gives `null` for in-process. It searches the unit tests for one asserting the same behaviour and recommends keep or remove using the skill's rot rubric and overlap check. It writes nothing. `adws/__tests__/auditRegressionSuitePrompt.test.ts` pins its text.
+- Routing: `sonnet` with effort `high` (`medium` in fast mode).
+
+**Audit decision pass (`adws/triggers/regressionAuditDecisionPass.ts`, `regressionAuditDecisionDefaults.ts`)**
+
+- `runRegressionAuditDecisionPass({ boundary, log?, ...deps })` works on the forge only, with no checkout. It lists the audits, computes `auditActions` and acts on them one at a time:
+  - **remove**: reuses the issue `auditRemovalIssueFor` finds, or files one with `fileLabelledIssue`. It then records `buildAuditDecisionComment({ kind: 'removal_filed', … })`.
+  - **unchanged**: records the comment and files nothing.
+- `recordDecision` posts the comment and returns true only once a decision marker is read back.
+- Outcomes:
+  - `skipped` (`listing_failed`, `nothing_to_decide`);
+  - `acted` with one `removal_filed`, `unchanged` or `failed` outcome per audit.
+- A failed audit gets no record, so the next pass retries it.
+- `runRegressionAuditDecisionTick(cycleCount, pass?)` in `trigger_cron.ts` gates on `PROMOTION_DECISION_INTERVAL_CYCLES` and runs right after `runPromotionDecisionTick`. It skips with a log line when no launch boundary exists, and logs and swallows any throw.
+
+**Analysis agent, command and skill**
+
+- `runProposalAnalysisAgent(candidates, options)` (`adws/agents/proposalAnalysisAgent.ts`) runs `/promote_regression_vocabulary`. It passes one JSON array argument of `{ issueNumber, scenarioName, featurePath }` and logs to `promotion-proposal-analysis-agent.jsonl`.
+- `extractProposalAnalyses(candidates)` requires a JSON array with one `{ issueNumber, scenarioName, qualification, fit, overlaps }` object per candidate. `qualification` and `fit` must be non-blank, and `overlaps` must be a string list. It rejects unknown, duplicate or missing candidates and returns the analyses in candidate order. Every rejection becomes the `/correct_output` retry error (`proposalAnalysisSchema`).
+- `.claude/commands/promote_regression_vocabulary.md` reads `.adw/scenarios.md`, the candidates' scenarios and step definitions, the Regression Suite and the Vocabulary Registry. It answers only with that JSON array and writes nothing.
+- `.claude/skills/promote-regression-vocabulary/SKILL.md` holds the qualification criterion, the reuse check against the Vocabulary Registry (`scripts/list-registered-phrases.ts`), the rot rubric and the overlap check. It is advisory only.
+- `adws/__tests__/promoteRegressionVocabularyPrompt.test.ts` pins the command and skill text.
+
+**Per-Issue Sweep exemption (`adws/triggers/perIssueScenarioSweep.ts`)**
+
+- Before it collects a batch, the sweep reads the exempt candidates (`readSweepExemptCandidates`, injectable as `PerIssueSweepDeps.readExemptCandidates`): every candidate of a proposal without a decision record, open or closed, and every scenario an open implementation issue promotes. It keeps, by issue number, every stale `feature-<N>.feature` whose issue is exempt, together with its step-definition siblings, and logs each one it keeps (`keptForPromotion`).
+- Declined candidates of a decided proposal lose the exemption. Approved ones keep it through their implementation issue until that issue closes.
+- Because the feature file stays, the step-usage report counts its step definitions as used, and the unused step definition removal chore does not list them.
+- `readSweepExemptIssues` returns `null` when the proposals or implementation issues cannot be read. The sweep then removes nothing that cycle.
+
+**Labels (`adws/core/adwLabels.ts`)**
+
+- `ADW_PROMOTION_PROPOSAL_LABEL` (`promotion-proposal`, `PROMOTION_PROPOSAL_LABEL_DEFINITION`, colour `d4c5f9`) identifies a Promotion Proposal. The issue also carries `adw:none`, so the existing opt-out gates keep the webhook and the cron from starting a workflow for it.
+- `ADW_REGRESSION_PROMOTION_LABEL` (`regression-promotion`, "Moves the approved scenarios of a Promotion Proposal into the Regression Suite") marks a promotion implementation issue. `PROMOTION_IMPLEMENTATION_LABELS` is `[adw:chore, regression-promotion]`; `adw:chore` routes the issue to the chore pipeline, which has no scenario-writing phase, runs its test and diff-gated review phases, and pre-approves the PR because there is no `hitl`. `shouldSkipScenarioAuthoring` skips the scenario phase for it, and `hasRegressionPromotionLabel` makes `reviewIssueKind` return `ReviewIssueKind.Promotion`.
+- `ADW_REGRESSION_AUDIT_LABEL` (`regression-audit`, `REGRESSION_AUDIT_LABEL_DEFINITION`, colour `f9d0c4`) identifies a Regression Suite audit, which also carries `adw:none`. `ADW_REGRESSION_AUDIT_REMOVAL_LABEL` (`regression-audit-removal`, colour `bfd4f2`) marks an audit removal issue. `REGRESSION_AUDIT_REMOVAL_LABELS` is `[adw:chore, regression-audit-removal]`, so the chore pipeline builds the removal unattended.
+- All four definitions resolve through `resolveAdwLabelDefinition`, so the forge creates each label the first time it is applied.
+
+**Parsers (`adws/promotion/`)**
+
+- `parseScenarios(content)` (`scenarioParser.ts`) parses Gherkin into `Scenario` objects (name, own tags, steps, start/end/header lines), including scenarios nested in `Rule:` blocks and excluding `Background`. `adws/phases/baseScenarioRerun.ts` imports it.
+- `parseVocabulary(content)` (`vocabularyParser.ts`) parses a vocabulary registry into a `VocabularyRegistry`. Nothing in `adws/` calls it at present.
+- `adws/promotion/index.ts` re-exports these, with their constants and types:
+  - the parsers and the collector;
+  - the proposal body with its keyings, and the pass-decision functions;
+  - the decider with its audit rules, and the decision record;
+  - the implementation issue and the decline;
+  - the audit issue, the audit removal issue and the regression file reader.
 
 ## Contracts & Invariants
 
-**Scoring**
-
-- `promotionScorer.score` awards `surfaceMatch` (weight 3) only when every step matches a vocabulary phrase AND every matched assertion target appears in the `examplesBlock` — both conditions must hold simultaneously.
-- `executionPattern` weight is 3 for `subprocess`, 2 for `phase-import`, and 0 for `mock-query`; only the highest-weight `When` pattern is counted.
-- `phaseCount` is `(whenStepCount - 1) * 1` when there are two or more `When`/`And-after-When` steps, else 0.
-- The maximum achievable score is 7 (3 surfaceMatch + 3 subprocess + 1 phaseCount for a two-phase scenario), which also equals `MAX_THRESHOLD` — the highest possible threshold.
-- `computeThreshold` returns `BOOTSTRAP_THRESHOLD` (3) when `totalPerIssueCount90d` is 0.
-- Step phrase matching is case-sensitive but `{string}` and `{int}` wildcards are treated as regex wildcards (`.*` and `\d+`; longest phrase wins on overlap).
-- `loadPromotionStats` fails safe: a failed numerator query (`listPromotionMergeDates`) or denominator query (`git log`) is logged and treated as 0, never thrown.
-- This sub-module only scores and parses; it does not tag files, file issues, or move scenarios — tagging, sweep decisions, and issue-filing are handled by the tag-state and sweep-lifecycle responsibilities documented below, kept in separate files for testability.
-
-**Tag state**
-
-- No I/O in `promotionTagState.ts`: every function takes a string and returns a new string/value; nothing is mutated, nothing touches disk, git, or gh.
-- `declined` is terminal and wins over a lingering `suggested` marker if both are present on the same file (a malformed/partially-written file resumes the normal TTL rather than being exempt forever) — matches "rejecting a promotion is durable."
-- Only tag *lines* are matched (exact-token equality against `@promotion-declined` / the dated regex `^@promotion-suggested-\d{4}-\d{2}-\d{2}$`), never prose — a Feature description or step that merely mentions a marker as literal text is not parsed as a tag.
-- `serializePromotionTagState` is idempotent: re-applying the same target (same `opts.date` for `'suggested'`) yields byte-identical output, and round-trips (`parsePromotionTagState(serializePromotionTagState(c, s, opts)) === s`).
-- `target: 'suggested'` requires `opts.date` (`YYYY-MM-DD`) and throws if omitted.
-- If the file has no `Feature:` line at all, `serializePromotionTagState` returns the content unchanged (no-op).
-- An undated `@promotion-suggested` (missing `-YYYY-MM-DD`) does not match the dated regex and parses as `'none'` (not exempt) — only a properly dated suggestion protects a file from the sweep.
-- Both sides of this module are live in production: `parsePromotionTagState` and `isPromotionExempt` are read by `perIssueScenarioSweep.ts` (the 14-day sweep's exemption check), and `serializePromotionTagState` is written by the promotion sweep below (via `persistMarkers`, for the `originate`/`decline`/`withdraw` actions).
-
-**Sweep lifecycle**
-
-- `decidePromotionAction` is pure and total over its full input cross-product (`{tagState} × {meetsThreshold} × {reconcile}`):
-
-  | tagState  | meetsThreshold | reconcile            | action    |
-  |-----------|----------------|-----------------------|-----------|
-  | any       | any            | merged                | done      |
-  | none      | true           | no-issue              | originate |
-  | none      | false          | no-issue              | leave     |
-  | none      | any            | open/closed/blocked   | leave     |
-  | suggested | any            | open                  | leave     |
-  | suggested | any            | closed-unmerged       | decline   |
-  | suggested | any            | blocked               | decline   |
-  | suggested | true           | no-issue              | redrive   |
-  | suggested | false          | no-issue              | withdraw  |
-  | declined  | any            | (non-merged)          | leave     |
-
-  `merged` wins over every other input.
-- The `reconcile` classifier checks the `adw:blocked` label **before** open/closed state, so an open-but-blocked tracker classifies `blocked` (decline), not `open` (leave).
-- Origination and reconcile writes are idempotent: `serializePromotionTagState(content, target, opts)` is byte-idempotent for the same target/date, and `GitContext.addAndCommitPaths` no-ops (returns `false`, no commit) when nothing is staged for the given path.
-- `runPromotionSweep` never throws in normal operation: a parse failure or unreadable file while planning a candidate is logged (`warn`) and skips that candidate, and a transient git/gh error in `persistMarkers` (treated as not landed) or `fileIssue` is logged and swallowed — the sweep carries on and still returns a `PromotionSweepReport` (`{ originated, redriven, declined, withdrawn, left, threshold }`, where `threshold` is the threshold the run scored against).
-- Every marker commit is **scoped** to exactly the candidate's feature-file path (`GitContext.addAndCommitPaths` run in the sweep worktree, one commit per file, never `commitChanges`'s `git add -A`), so only the marker enters the pull request and the host checkout's own dirty state is not involved.
-- A promotion issue is filed only after the marker pull request merged: `persistMarkers` resolves `true` only when `persistCommitViaPr` reports the merge, so an originated issue never exists without its marker on the default branch. There is no direct-push fallback — nothing is pushed to the default branch (the repository ruleset requires a pull request there) — and the cron host's checkout is untouched.
-- `decline` writes the terminal `@promotion-declined` marker and never mutates the tracking issue (a blocked or closed-unmerged tracker is left exactly as-is).
-- `withdraw` strips the tag back to `none`, resuming TTL (`isPromotionExempt` returns `false` for `none`/`declined`), so a stranded, no-longer-qualifying candidate ages out via the sibling `perIssueScenarioSweep` instead of being re-promoted.
-- A merged promotion (file already `git mv`-ed out of `features/per-issue/`) is structurally `done` — it is simply absent from `listPerIssueFeatures()` and never reprocessed. The decider's `reconcile === 'merged'` branch is a forward-compat/defensive hook, unit-tested but unreachable from the shell.
-- `promotionIssueBody` and the `runPromotionSweep` shell are integration/BDD-covered (`@adw-740`, `@adw-741`, `@adw-934`); the shell is also unit-tested with injected deps in `adws/triggers/__tests__/promotionSweep.test.ts`, `promotionSweepLifecycle.test.ts` and `promotionSweepWorktree.test.ts`, never against real git/gh; `promotionSweepDecider` and `promotionReconcileLink` are pure and exhaustively unit-tested instead.
-
-**Rot/reuse advisory**
-
-- Never throws and never blocks: `executePromotionRotAdvisory` always returns a valid zero/low-cost `PhaseCostRecord[]` regardless of outcome, and `adwSdlc.tsx` does not branch on its result.
-- A non-promotion workflow (issue lacks `regression-promotion`) posts no comment and incurs no analysis cost — the label gate short-circuits before any I/O.
-- At most one comment is posted per run: `runPromotionRotAdvisory` posts exactly once, after the label gate, agent run, and format all succeed.
-- Any failure once gated — no PR number, no `Promotes:` marker, agent throw/timeout, `OutputValidationError` from the retry loop, or a `commentOnPullRequest` error — degrades to a logged `warn` and the workflow continues; no comment is posted for that failure path.
-- Wired **after** `executePRPhase` in `adwSdlc.tsx` (adjacent to `executeProofPublishPhase`), not inside `executeReviewPhase` — `ctx.prUrl`/`ctx.prNumber` do not exist until the PR is created, so running any earlier would have nothing to comment on.
-- `extractRotVerdicts` is total: malformed entries fail extraction (triggering the agent's retry loop), but a recognized-shape entry with an unrecognized `rot` string coerces to `'UNKNOWN'` instead of failing the whole batch.
-- This advisory step is independent of the sweep's `originate` path and the tag-state module above — it only runs once a promotion issue has already flowed through the normal SDLC pipeline to a PR.
+- `proposalBody.ts`, `proposalPassDecision.ts`, `promotionDecider.ts`, `proposalDecisionRecord.ts`, `promotionImplementationIssue.ts`, `nominationDecline.ts`, `regressionAudit.ts`, `regressionAuditRemoval.ts` and the parsers are pure. `collectNominations` is pure apart from the injected `getMergedAt`. `perIssueScenarioFiles.ts` and `regressionScenarioFiles.ts` are the only file reads in `adws/promotion/`.
+- A candidate's key lives only in its marker. Edits to the visible text, the analysis or anywhere else in the body do not change what `readProposalCandidates` reads. A candidate that appears on several lines is read once, and it counts as ticked when any of those lines is ticked.
+- Agent text cannot forge a candidate or add a checkbox. Before it is placed, line endings are normalised and the text is trimmed. `<!--` and `-->` are escaped, and a leading `[` that would render a task-list box, or a leading `#`, is backslash-escaped. Qualification and fit are cut to `MAX_ANALYSIS_TEXT_LENGTH` (1200) characters. Overlaps are collapsed to single lines, at most `MAX_LISTED_OVERLAPS` (5) are shown, each cut to `MAX_OVERLAP_TEXT_LENGTH` (200), followed by `- … and <k> more.` when there are more.
+- The proposal body has no `## Touched Files` and no `## Blocked by` section, so region-overlap and dependency handling never act on it.
+- The pass never throws, never commits or pushes from its checkout, and removes the checkout on every exit path after it is created. The analysis agent runs without a subprocess credential environment.
+- A candidate is offered at most once: every candidate any proposal ever named, open or closed, is excluded from later proposals.
+- The week is measured from the newest proposal's `createdAt` on the forge, not from `cycleCount`, which restarts with every cron process. A proposal without a readable `createdAt` does not count toward the week.
+- The sweep exemption is by issue number. A whole `feature-<N>.feature` is kept while any of its scenarios is a candidate of an undecided proposal or of an open implementation issue.
+- Only a close as completed approves, and only the candidates ticked at that moment. A closed proposal whose reason the forge's search has not yet indexed (`ClosedForUnreadReason`) waits, so a lagging index can never turn "not planned" into an approval; still unread after 30 days, it is declined.
+- Each proposal is acted on once, also across cron restarts: the decision record comment is the durable record. A failed action leaves no record, and the filing (lookup by marker line) and the decline (`nothing_to_change`) are idempotent for the retry.
+- ADW's own close of an expired proposal happens only after its `expired` record is confirmed, so the port's close-as-completed can never be read later as the owner's approval.
+- Neither the implementation issue body nor the decision comment puts `Closes`/`Implements` before an issue reference, so `bodyLinksIssue` never reads the implementation PR's merge as a candidate issue's merge.
+- The decision pass never edits a file other than the declined scenarios' tag lines, and lands them only through the decline branch's pull request.
+- The Nomination tags count only on a scenario's own tag lines and are compared whole.
+- None of the four promotion and audit labels is in `ADW_CLASSIFICATION_LABELS`, so none routes an issue to a workflow. None is in `ADW_LABEL_DEFINITIONS`, so start-up label provisioning does not create them.
+- An audit is never expired, closed or commented on while open. Only a close as completed removes, and only the scenarios unticked at that moment. A close as not planned, an unread close reason or silence changes nothing.
+- Each audit is acted on once, also across cron restarts, through the same `adw-proposal-decision` record. The removal filing is idempotent through its marker line lookup.
+- The audit command never commits or pushes from its checkout. It files at most one audit while none is open, and it files nothing when any regression feature file fails to parse.
+- An audit scenario's key lives only in its `adw-audit-scenario` marker. Agent text is sanitised exactly as for a proposal, so it cannot forge an entry, a page or a decision marker. No comment except ADW's own earliest page comments can add or keep a scenario.
 
 ## Configuration
 
-- The scorer reads the vocabulary registry from `features/regression/vocabulary.md`. The threshold computation reads rolling 90-day stats supplied by `promotionStatsLoader` (injected `gitLogSince`, `listPromotionMergeDates`, `now`, and `perIssueDir` deps, where `perIssueDir` is the plain `features/per-issue` directory — see Gotchas). No static configuration file for score weights; they are module-level constants in `promotionScorer.ts`.
-- Tag-state parsing/serialization is pure string logic with no environment variables or config files of its own.
-- `PromotionSweepDeps`: `boundary` (`LaunchBoundary`) is **required, first field, no default**; every other field (`now`, `listPerIssueFeatures`, `readFeatureContent`, `listStepDefSiblings`, `loadVocabulary`, `loadStats`, `listPromotionIssues`, `scenariosConfig`, `persistMarkers`, `fileIssue`, `log`) stays optional, falling back to the `makeDefaultDeps(deps.boundary, getBase)` closures. `persistMarkers` is `(writes: readonly MarkerWrite[]) => Promise<boolean>` with `MarkerWrite = { filePath, content, message }`.
-- `scenariosConfig` (`ScenariosPaths`) resolves from `loadProjectConfig(worktreePath).scenarios` — read from the sweep worktree, not the host checkout — where `parseScenariosMd` strips HTML comments from every section value, so a `<!-- … -->` annotation in `.adw/scenarios.md` never lands in a `git mv` destination or the vocabulary path. It defaults to `features/per-issue/` (per-issue dir), `features/regression/` (destination dir), and `features/regression/vocabulary.md` (vocabulary registry) when a target repo hasn't declared these in `.adw/scenarios.md` (a section holding only a comment counts as undeclared).
-- CLI entry point: `bunx tsx adws/triggers/promotionSweep.ts` (guarded by `process.argv[1]` containing `promotionSweep`, not `import.meta.main` — `tsx` runs under Node, where that Bun-only global is `undefined`).
-- `PROMOTION_SWEEP_INTERVAL_CYCLES` (`adws/core/config.ts`, barrel-exported from `adws/core/index.ts`) — cron cadence gate consumed by `runPromotionSweepTick`. Defaults to `4320` (≈ once per day at the 20s `POLL_INTERVAL_MS` poll), overridable via the env var of the same name; a non-numeric override falls through `parseInt` to `NaN` like its siblings (no bespoke validation).
-- The rot/reuse advisory is routed through the standard three `SlashCommand` touch-points (`adws/types/issueTypes.ts`, and all three `Record<SlashCommand, …>` maps in `adws/core/modelRouting.ts`): `/promote_regression_vocabulary` runs on `sonnet` at `medium` reasoning effort (`haiku` with no effort in fast mode). It introduces no new environment variables or `.adw/` config — detection is entirely in-memory off `config.issue.labels`.
+- `PROMOTION_PROPOSAL_INTERVAL_CYCLES` (default `4320`, about daily at a 20 s poll): how often the cron checks whether a proposal is due.
+- `PROMOTION_PROPOSAL_INTERVAL_DAYS` (default `7`, minimum 1): the least number of days between two proposals of a repository.
+- `PROMOTION_DECISION_INTERVAL_CYCLES` (default `4320`, about daily, the Per-Issue Sweep's cadence): how often the cron runs the promotion decision pass and the Regression Suite audit decision pass.
+- `MAX_PROPOSAL_CANDIDATES` (12), `PROMOTION_PROPOSAL_EXPIRY_DAYS` (30, stated in the body's instructions and enforced by the decider) and the text limits are constants in code.
+- `MAX_AUDIT_BATCH_SCENARIOS` (15), `MAX_AUDIT_PAGE_LENGTH` (60,000) and the audit text limits are constants in code. The audit itself has no cadence, because the owner starts it by hand.
+- `/promote_regression_vocabulary` and `/audit_regression_suite` model and effort routing lives in `adws/core/modelRouting.ts`.
 
 ## Gotchas
 
-- `promotionScorer` sorts phrases by descending length before matching so that more-specific phrases take priority over shorter overlapping ones.
-- `RATIO_CAP` is 0.5 — once more than half of per-issue scenarios from the last 90 days have been promoted, the threshold is pinned at `MAX_THRESHOLD` (7) regardless of further increases in the ratio.
-- The denominator query passes the plain directory `features/per-issue` as its pathspec, never a glob. The devplatform library's `logSince` (2.0.0 and later) passes the pathspec to git as its own argv element after `--` (`['git', 'log', …, '--', <pathspec>]`) and spawns git without a shell, so git sees the string exactly as given: a caller that quotes it would hand git literal quote characters that match nothing (a denominator stuck at 0), and a glob would be left for git's own pathspec matching instead of `/bin/sh`. A directory pathspec is recursive and needs neither quoting nor a glob; the loader keeps only `.feature` files by splitting the patch into per-file sections, which is also why a step-definition fixture that embeds Gherkin (e.g. `feature-853.steps.ts`) adds nothing to the count.
-- `runPromotionSweep` is live in the cron loop (via `runPromotionSweepTick`, gated at `PROMOTION_SWEEP_INTERVAL_CYCLES` ≈ once/day) — it runs against the live repo (real marker pull requests/issue filings) once eligible. It is still never run against real git/gh from `bun run test:unit` or any CI validation step; the unit tests drive the shell (`runPromotionSweep`) with injected deps, the defaults over a fake boundary, the pure deciders directly, and the dispatch seam (`runPromotionSweepTick`) with an injected `sweep`.
-- On cron start `cycleCount` begins at 0 and increments to 1 on the first tick, so the first cron-driven sweep fires at `cycleCount === PROMOTION_SWEEP_INTERVAL_CYCLES` (≈24h later), identical to the sibling per-issue sweep. For immediate go-live backlog processing (re-scoring `@promotion-suggested-*` files already on disk), the operator runs the manual CLI once rather than waiting for the first cadence-eligible cycle.
-- `ADW_REGRESSION_PROMOTION_LABEL = 'regression-promotion'` (`adws/core/adwLabels.ts`) is deliberately kept out of `ADW_CLASSIFICATION_LABELS` (must stay invisible to `LABEL_TO_COMMAND` routing) and out of `ADW_LABEL_DEFINITIONS` (keeps `ensureAdwLabelsExist`'s six-label `N/6` loop unchanged); it resolves only via `resolveLabelDefinition`'s widened lookup array (`REGRESSION_PROMOTION_LABEL_DEFINITION`), for lazy-create. Both the sweep's issue-filing (`fileIssue`) and the rot advisory's label gate (`hasRegressionPromotionLabel`) depend on this same constant.
-- `GitContext.addAndCommitPaths` / `commitOps.addAndCommitPaths` is a scoped modify-and-commit primitive (the counterpart to the existing `removeAndCommitPaths`) — required to honour "never `git add -A`". It is purely additive to `commitOps.ts`/`gitContext.ts` and does not touch the upgrade-regen `excludePaths` code path.
-- A promotion issue carries zero `@adw-{promotionIssueN}` BDD scenarios of its own — the pipeline stays green only because `@adw-{issueNumber}` remains `optional: true` in the review-proof defaults.
-- `reconcilePromotionLink`'s tie-break (lowest issue number wins when multiple trackers promote the same `feature-N`, e.g. a redrive filing a second one) is deterministic and state-agnostic — it picks the canonical tracker regardless of whether it's open, closed, or blocked.
-- `merged`/`done` remain in the `PromotionAction`/`ReconcileFact` type surface and the decider's exhaustive unit tests for a stable contract, but stay deliberately **shell-unreachable**: "done" is realized by a merged file's absence from `listPerIssueFeatures()`, not by a reconcile fact. Decline is deliberately **not** gated on the tracking issue's `stateReason` (e.g. `COMPLETED`) — that would let a "closed as completed but not merged" issue masquerade as done and strand its still-present source file, which is strictly worse than declining it.
-- Distinguishing `decline` from `redrive`/`withdraw` hinges entirely on the all-state issue listing: a **closed** tracker → `closed-unmerged` (durable rejection, decline); a **missing** tracker → `no-issue` (crash-stranded, redrive-if-qualifying or withdraw-if-not). Without the all-state query both look identical.
-- The reconciliation listing caps at `limit: 200`; if promotion issues ever exceed that, a real tracker could be missed → false `no-issue` → a spurious redrive (duplicate issue). Pagination is out of scope.
-- `boundary` is a **required, not optional** field on `PromotionSweepDeps` — a fixed `{owner, repo}` identity is resolved exactly once at the launch boundary and threaded through both the git and forge sides of every default; there is no cwd-derived or independently-re-resolved fallback. `runPromotionSweepTick` skips the pass entirely (rather than deriving one) when no launch boundary is available.
-- Rot-advisory detection keys off the **issue** label, not a PR-label fetch: there is no helper that reads labels for an arbitrary PR by number, and promotion PRs are not guaranteed to inherit the label themselves. The driving issue (labelled by `buildPromotionIssue`) always carries `regression-promotion`, and it is already in memory on `config.issue`.
-- The rot-advisory function lives in two files: pure orchestration (`runPromotionRotAdvisory`, injectable deps, no direct GitHub/agent I/O) in `adws/phases/promotionRotAdvisory.ts`, and the `WorkflowConfig`-level adapter (`executePromotionRotAdvisory`) in the same file, re-exported from `adws/phases/reviewPhase.ts` to keep that file under its line-count guideline while still living at the issue's named touched file.
-- A resumed run posting a second, duplicate advisory comment is accepted behavior (advisory, non-blocking) — no worse than the existing `executeProofPublishPhase` duplicate-comment tolerance on resume.
+- Only the cron's own launch repository is served per tick, as with the other sweep ticks.
+- A Nomination that has been in any proposal is never offered again, whatever the decision.
+- Ticks made after the close do not count, and reopening a decided proposal does nothing: its record stops any further action. Reopening one ADW expired makes the next pass close it again.
+- The decision pass runs after the Per-Issue Sweep in the same tick, so that tick's sweep still keeps the candidates of a proposal decided in it, and by the next sweep the forge's search lists the new implementation issue that keeps the approved scenarios.
+- An approved scenario no longer on the default branch is reported as missing in the record and not promoted; when none is present, no implementation issue is filed.
+- The forge port exposes no close reason, so it is read through the issue search's `reason:` qualifiers. The `gh` test shadow (`test/mocks/ghShadow*.ts`) models `stateReason` and that qualifier.
+- If the analysis fails, returns an invalid answer after retries, or omits a candidate, no proposal is filed that cycle, and the pass retries on the next cadence cycle.
+- A forge failure while listing proposals skips the weekly and decision passes, and it also makes the Per-Issue Sweep remove nothing that cycle.
+- `PROMOTION_PROPOSAL_SEARCH` has no `sort:` qualifier, because the forge's test shadow reads only `label:` and `reason:` qualifiers and treats every other word as text the title or body must contain.
+- Old `@promotion-suggested-<date>` and `@promotion-declined` tags in target repositories are not Nominations. The Per-Issue Sweep removes those files on the normal 14-day rule.
+- The audit command serves one repository per run. Over `--target-repo` it clones or fetches the target workspace and copies ADW's `.claude` assets into the checkout, so `/audit_regression_suite` exists there.
+- An audit can span many page comments: ADW's own suite holds 280 scenarios and does not fit one 65,536-character body. When a page comment cannot be read back, the run reports `incomplete`. The partly filed audit stays open and blocks the next run until the owner closes it as not planned.
+- A failed agent batch fails the whole run. No partial audit is filed, and the run must be started again.
+- Audit scenarios are keyed by feature path, not issue number, because most regression scenarios belong to no issue. A scenario moved or renamed after the audit is filed is not found by the removal chore, which skips scenarios already gone.
+- `parseVocabulary` reads only table rows with at least five columns, so the three-column vocabulary template of target repositories parses to an empty registry.
 
 ## Decisions
 
-- [ADR-0049](../docs/adr/0049-promotion-sweep-files-human-gated-issue.md) — Promotion sweep files a human-gated issue for the normal pipeline
+- [ADR-0068](../docs/adr/0068-promotion-by-nomination-and-human-decided-proposal.md) — Promotion by nomination and a human-decided proposal; the scorer and the promotion sweep are removed

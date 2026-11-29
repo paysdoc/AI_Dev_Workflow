@@ -7,7 +7,7 @@
 
 import { execSync, spawn } from 'child_process';
 import * as fs from 'fs';
-import { log, GRACE_PERIOD_MS, JANITOR_INTERVAL_CYCLES, HEARTBEAT_STALE_THRESHOLD_MS, HUNG_DETECTOR_INTERVAL_CYCLES, PER_ISSUE_SCENARIO_SWEEP_INTERVAL_CYCLES, PROMOTION_SWEEP_INTERVAL_CYCLES, DOCS_INDEX_SWEEP_INTERVAL_CYCLES, getTargetRepoWorkspacePath, resolveClaudeCodePath, REPO_ROOT, assertCwdIsRepoRoot, buildLaunchBoundary, getGuardrailsProbeVerdict, buildClaudeLaunchEnv } from '../core';
+import { log, GRACE_PERIOD_MS, JANITOR_INTERVAL_CYCLES, HEARTBEAT_STALE_THRESHOLD_MS, HUNG_DETECTOR_INTERVAL_CYCLES, PER_ISSUE_SCENARIO_SWEEP_INTERVAL_CYCLES, DOCS_INDEX_SWEEP_INTERVAL_CYCLES, PROMOTION_PROPOSAL_INTERVAL_CYCLES, PROMOTION_DECISION_INTERVAL_CYCLES, getTargetRepoWorkspacePath, resolveClaudeCodePath, REPO_ROOT, assertCwdIsRepoRoot, buildLaunchBoundary, getGuardrailsProbeVerdict, buildClaudeLaunchEnv } from '../core';
 import type { GitContext } from '@paysdoc/devplatform/git';
 import type { LaunchBoundary } from '../core';
 import type { BoundProviders, RepoIdentifier } from '@paysdoc/devplatform';
@@ -42,8 +42,10 @@ import type { ScanningCronIdentity } from './pauseQueueDecider';
 import { runJanitorPass } from './devServerJanitor';
 import { runDeviceJanitorPass } from './deviceJanitor';
 import { runPerIssueScenarioSweep } from './perIssueScenarioSweep';
-import { runPromotionSweep } from './promotionSweep';
 import { runDocsIndexSweep } from './docsIndexSweep';
+import { runPromotionProposalPass } from './promotionProposalPass';
+import { runPromotionDecisionPass } from './promotionDecisionPass';
+import { runRegressionAuditDecisionPass } from './regressionAuditDecisionPass';
 import { runUpgradeRedriveScan, buildDefaultUpgradeRedriveDeps } from './upgradeRedrive';
 import { resolveCronRepo, buildCronTargetRepoArgs } from './cronRepoResolver';
 import { listCronOpenIssues } from './cronIssueListing';
@@ -130,23 +132,110 @@ function boundPerIssueSweep(): (() => Promise<unknown>) | null {
   return boundary ? () => runPerIssueScenarioSweep({ boundary }) : null;
 }
 
-/** Same shape as boundPerIssueSweep, for the promotion sweep. */
-function boundPromotionSweep(): (() => Promise<unknown>) | null {
-  const boundary = cronBoundary;
-  return boundary ? () => runPromotionSweep({ boundary }) : null;
-}
-
 /** Same shape as boundPerIssueSweep, for the docs-index health sweep. */
 function boundDocsIndexSweep(): (() => Promise<unknown>) | null {
   const boundary = cronBoundary;
   return boundary ? () => runDocsIndexSweep({ boundary }) : null;
 }
 
+/** Same shape as boundPerIssueSweep, for the weekly Promotion Proposal pass. */
+function boundPromotionProposalPass(): (() => Promise<unknown>) | null {
+  const boundary = cronBoundary;
+  return boundary ? () => runPromotionProposalPass({ boundary }) : null;
+}
+
+/** Same shape as boundPerIssueSweep, for the Promotion Proposal decision pass. */
+function boundPromotionDecisionPass(): (() => Promise<unknown>) | null {
+  const boundary = cronBoundary;
+  return boundary ? () => runPromotionDecisionPass({ boundary }) : null;
+}
+
+/** Same shape as boundPerIssueSweep, for the Regression Suite audit decision pass. */
+function boundRegressionAuditDecisionPass(): (() => Promise<unknown>) | null {
+  const boundary = cronBoundary;
+  return boundary ? () => runRegressionAuditDecisionPass({ boundary }) : null;
+}
+
+/**
+ * Promotion Proposal dispatch: on a cadence-eligible cron cycle (cycleCount a multiple of
+ * PROMOTION_PROPOSAL_INTERVAL_CYCLES, about daily) invokes the pass, which files one Promotion Proposal
+ * for the repo of the cron's launch GitContext when no proposal is open and none was filed within
+ * PROMOTION_PROPOSAL_INTERVAL_DAYS. The week is measured from the forge, not from cycleCount, which
+ * restarts with every cron process. Off-cadence cycles are a no-op. When no launch context is available
+ * the pass is skipped (logged), never falling back to a cwd-derived identity. Non-fatal — any escaped
+ * throw is logged and swallowed so it can never abort the cron tick. Exported (with an injectable pass)
+ * so tests can drive the cadence gate, the skip, and the swallow directly.
+ */
+export async function runPromotionProposalTick(
+  cycleCount: number,
+  pass: (() => Promise<unknown>) | null = boundPromotionProposalPass(),
+): Promise<void> {
+  if (cycleCount % PROMOTION_PROPOSAL_INTERVAL_CYCLES !== 0) return;
+  if (pass === null) {
+    log('promotionProposalPass: no launch GitContext available — skipping pass', 'warn');
+    return;
+  }
+  try {
+    await pass();
+  } catch (error) {
+    log(`promotionProposalPass: pass failed (non-fatal): ${error}`, 'error');
+  }
+}
+
+/**
+ * Promotion decision dispatch: on a cadence-eligible cron cycle (cycleCount a multiple of
+ * PROMOTION_DECISION_INTERVAL_CYCLES, about daily) invokes the pass, which acts once on each Promotion Proposal of the repo of
+ * the cron's launch GitContext that the owner closed or left open for 30 days. Off-cadence cycles are a no-op. When no launch
+ * context is available the pass is skipped (logged), never falling back to a cwd-derived identity. Non-fatal — any escaped
+ * throw is logged and swallowed so it can never abort the cron tick. Exported (with an injectable pass) so tests can drive the
+ * cadence gate, the skip, and the swallow directly.
+ */
+export async function runPromotionDecisionTick(
+  cycleCount: number,
+  pass: (() => Promise<unknown>) | null = boundPromotionDecisionPass(),
+): Promise<void> {
+  if (cycleCount % PROMOTION_DECISION_INTERVAL_CYCLES !== 0) return;
+  if (pass === null) {
+    log('promotionDecisionPass: no launch GitContext available — skipping pass', 'warn');
+    return;
+  }
+  try {
+    await pass();
+  } catch (error) {
+    log(`promotionDecisionPass: pass failed (non-fatal): ${error}`, 'error');
+  }
+}
+
+/**
+ * Regression Suite audit decision dispatch: on the Promotion Proposal decision pass's cadence (cycleCount a multiple of
+ * PROMOTION_DECISION_INTERVAL_CYCLES, about daily) invokes the pass, which acts once on each Regression Suite audit of the repo of
+ * the cron's launch GitContext that the owner closed; an open audit is never touched. Off-cadence cycles are a no-op. When no
+ * launch context is available the pass is skipped (logged), never falling back to a cwd-derived identity. Non-fatal — any escaped
+ * throw is logged and swallowed so it can never abort the cron tick. Exported (with an injectable pass) so tests can drive the
+ * cadence gate, the skip, and the swallow directly.
+ */
+export async function runRegressionAuditDecisionTick(
+  cycleCount: number,
+  pass: (() => Promise<unknown>) | null = boundRegressionAuditDecisionPass(),
+): Promise<void> {
+  if (cycleCount % PROMOTION_DECISION_INTERVAL_CYCLES !== 0) return;
+  if (pass === null) {
+    log('regressionAuditDecisionPass: no launch GitContext available — skipping pass', 'warn');
+    return;
+  }
+  try {
+    await pass();
+  } catch (error) {
+    log(`regressionAuditDecisionPass: pass failed (non-fatal): ${error}`, 'error');
+  }
+}
+
 /**
  * Per-issue scenario sweep dispatch: on a cadence-eligible cron cycle
  * (cycleCount a multiple of PER_ISSUE_SCENARIO_SWEEP_INTERVAL_CYCLES) invokes
  * the sweep, which TTL-removes stale per-issue scenarios from the repo of the
- * cron's launch GitContext. Off-cadence cycles are a no-op. When no launch
+ * cron's launch GitContext and files that repo's removal chore for the step
+ * definitions no feature file uses. Off-cadence cycles are a no-op. When no launch
  * context is available the pass is skipped (logged), never falling back to a
  * cwd-derived identity. Non-fatal — a transient git/gh failure, or any
  * escaped throw, is logged and swallowed so it can never abort the cron
@@ -166,35 +255,6 @@ export async function runPerIssueScenarioSweepTick(
     await sweep();
   } catch (error) {
     log(`perIssueScenarioSweep: pass failed (non-fatal): ${error}`, 'error');
-  }
-}
-
-/**
- * Promotion sweep dispatch: on a cadence-eligible cron cycle (cycleCount a
- * multiple of PROMOTION_SWEEP_INTERVAL_CYCLES) invokes the sweep, which
- * reconciles tagged per-issue scenarios and files/withdraws promotion issues
- * against the repo of the cron's launch GitContext. Off-cadence cycles are a
- * no-op (the generous-cadence guarantee). When no launch context is
- * available the pass is skipped (logged), never falling back to a
- * cwd-derived identity. Non-fatal — a transient git/gh failure during setup
- * (the reconciliation query, vocab/stats loads) or any escaped throw is
- * logged and swallowed so it can never abort the cron tick. Exported (with
- * an injectable sweep) so tests can drive the cadence gate, the skip, and
- * the swallow directly.
- */
-export async function runPromotionSweepTick(
-  cycleCount: number,
-  sweep: (() => Promise<unknown>) | null = boundPromotionSweep(),
-): Promise<void> {
-  if (cycleCount % PROMOTION_SWEEP_INTERVAL_CYCLES !== 0) return;
-  if (sweep === null) {
-    log('promotionSweep: no launch GitContext available — skipping pass', 'warn');
-    return;
-  }
-  try {
-    await sweep();
-  } catch (error) {
-    log(`promotionSweep: pass failed (non-fatal): ${error}`, 'error');
   }
 }
 
@@ -415,12 +475,17 @@ export async function checkAndTrigger(boundary: LaunchBoundary | null = cronBoun
 
   await runJanitorTick(cycleCount);
 
+  // Before the sweep, so that a proposal filed in a tick shields its candidates from that tick's sweep.
+  await runPromotionProposalTick(cycleCount);
+
   // The cadence gate, the no-launch-context skip, and the non-fatal swallow all live inside
   // runPerIssueScenarioSweepTick.
   await runPerIssueScenarioSweepTick(cycleCount);
 
-  // The gate and the non-fatal swallow both live inside runPromotionSweepTick.
-  await runPromotionSweepTick(cycleCount);
+  // After the sweep: that sweep still keeps the candidates of a proposal decided in this tick, and the next one lists the
+  // implementation issue that keeps the approved ones.
+  await runPromotionDecisionTick(cycleCount);
+  await runRegressionAuditDecisionTick(cycleCount);
 
   // The gate and the non-fatal swallow both live inside runDocsIndexSweepTick.
   await runDocsIndexSweepTick(cycleCount);
