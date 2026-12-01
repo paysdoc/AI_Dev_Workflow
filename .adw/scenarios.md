@@ -31,7 +31,7 @@ features/regression/vocabulary.md
 cucumber-js
 
 ## Step Def Directory
-features/step_definitions
+features/per-issue/step_definitions
 
 ## Real Boundaries
 <!-- Consumed by scenario_writer, the reviewer and the scenario test phase. One top-level entry per Real Boundary:

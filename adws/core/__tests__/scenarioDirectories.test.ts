@@ -47,13 +47,13 @@ describe('resolveScenarioDirectories', () => {
     expect(unusable.stepDefinitions).toEqual(['features/per-issue/step_definitions']);
   });
 
-  it("resolves ADW's own scenario configuration to features/per-issue, features/step_definitions and features/per-issue/step_definitions", () => {
+  it("resolves ADW's own scenario configuration to features/per-issue and features/per-issue/step_definitions", () => {
     const own = parseScenariosMd(readFileSync(join(REPO_ROOT, '.adw/scenarios.md'), 'utf-8'));
 
     expect(resolveScenarioDirectories(own)).toEqual({
       perIssue: 'features/per-issue',
       regression: 'features/regression',
-      stepDefinitions: ['features/step_definitions', 'features/per-issue/step_definitions'],
+      stepDefinitions: ['features/per-issue/step_definitions'],
     });
   });
 
