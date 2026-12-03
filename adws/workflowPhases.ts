@@ -7,7 +7,6 @@ export {
   buildResumeInPlacePrompt,
   shouldResumeBuildInPlace,
   MAX_CONTINUATION_OUTPUT_LENGTH,
-  executePlanValidationPhase,
   executeAlignmentPhase,
   executeBuildPhase,
   executeBaselinePhase,

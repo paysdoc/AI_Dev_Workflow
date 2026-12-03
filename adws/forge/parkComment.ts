@@ -20,7 +20,7 @@ export enum ParkReason {
 }
 
 /** The phases that read the plan by path, and so the ones that can find it gone. */
-export type PlanReadingPhase = 'plan' | 'plan validation' | 'build';
+export type PlanReadingPhase = 'plan' | 'build';
 
 export interface ParkedCheck {
   readonly check: string;

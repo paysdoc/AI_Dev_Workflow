@@ -186,10 +186,10 @@ describe('buildParkComment — a plan lost with the worktree', () => {
   });
 
   it('names the phase the evidence names', () => {
-    const planValidation = buildParkComment(ADW_ID, { reason: ParkReason.WorktreeLost, phase: 'plan validation', worktreePath: '/srv/adw/.worktrees/w', planPath: 'specs/issue-42-plan.md' });
+    const planComment = buildParkComment(ADW_ID, { reason: ParkReason.WorktreeLost, phase: 'plan', worktreePath: '/srv/adw/.worktrees/w', planPath: 'specs/issue-42-plan.md' });
 
-    expect(planValidation).toContain('The `plan validation` phase of this resumed run');
-    expect(planValidation).not.toContain('The `build` phase');
+    expect(planComment).toContain('The `plan` phase of this resumed run');
+    expect(planComment).not.toContain('The `build` phase');
   });
 
   it('says that the plan is never committed, so that it lived only in the worktree that was removed', () => {

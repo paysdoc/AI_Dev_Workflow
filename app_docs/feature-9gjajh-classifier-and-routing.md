@@ -26,7 +26,7 @@ This module classifies GitHub issues into ADW workflow types and routes them to 
 - `getWorkflowScript` always returns a string — unmapped types fall back to `adws/adwPlanBuildTest.tsx`
 - `SLASH_COMMAND_MODEL_MAP` and `SLASH_COMMAND_EFFORT_MAP` are exhaustive over all `SlashCommand` values; both maps must stay in sync when new commands are added
 - Haiku models must have `undefined` effort (the Claude API does not support the `--effort` flag for Haiku)
-- `/patch`, `/resolve_failed_test`, `/resolve_failed_scenario`, `/validate_plan_scenarios`, and `/resolve_plan_scenarios` are not downgraded in fast mode
+- `/patch`, `/resolve_failed_test`, and `/resolve_failed_scenario` are not downgraded in fast mode
 - `workflowCommentParsing.ts` is pure — it carries no GitHub API dependency; all GitHub I/O lives in `github/workflowCommentsBase.ts`
 - `detectRecoveryState` treats a `completed` most-recent stage as non-resumable regardless of prior comment history
 - ADW comments are identified by either the `## :emoji: Title` heading pattern or the `<!-- adw-bot -->` HTML marker

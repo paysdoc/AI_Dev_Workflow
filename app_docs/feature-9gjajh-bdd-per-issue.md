@@ -7,7 +7,7 @@
 ## Responsibilities
 
 - Store one `.feature` file per issue in `features/per-issue/feature-{issueNumber}.feature`, tagged with `@adw-{issueNumber}` so the scenario runner can discover the correct file for a workflow.
-- Provide the acceptance contract that `validationAgent` and `resolutionAgent` check for alignment with the issue body before and after build.
+- Provide the acceptance contract the plan is held to: `alignmentAgent` reconciles the plan with these scenarios, with the issue body as the arbiter.
 - Serve as the input to `scenarioFidelityAgent`, which re-validates the frozen scenario set against the issue body after the first green test run.
 - Store paired step definitions in `features/per-issue/step_definitions/feature-{issueNumber}.steps.ts` (TypeScript) or the equivalent for the target repo's language, written by the builder (`/implement-tdd`, see its `step-definitions.md`).
 - Supply promotion candidates: a scenario moves to `features/regression/` only by a human decision (ADR-0068); nothing scores or tags per-issue scenarios for promotion.

@@ -64,12 +64,10 @@ output.jsonl
 .claude/commands/resolve_conflict.md
 .claude/commands/resolve_failed_scenario.md
 .claude/commands/resolve_failed_test.md
-.claude/commands/resolve_plan_scenarios.md
 .claude/commands/review.md
 .claude/commands/scenario_writer.md
 .claude/commands/test.md
 .claude/commands/tools.md
-.claude/commands/validate_plan_scenarios.md
 .claude/commands/validate_scenario_fidelity.md
 .claude/skills/depaudit-triage/
 .claude/skills/pr-lens/

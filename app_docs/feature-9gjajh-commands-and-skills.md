@@ -35,7 +35,7 @@ The `.claude/commands/` directory contains the slash command definitions that Cl
 - Follow the single unit-test switch: `/feature`, `/bug` and the `implement-tdd` skill read `unitTests` in `.github/adw.yml` (absent file, absent or commented-out key, or `true` means enabled). Nothing reads or writes a `## Unit Tests` section in `.adw/project.md`.
 - Define per-phase agent commands (`/implement`, `/implement-tdd`, `/test`, `/review`, `/patch`, `/document`, `/scenario_writer`).
 - Define utility commands (`/commit`, `/pull_request`, `/classify_issue`, `/generate_branch_name`, `/find_issue_dependencies`, `/extract_dependencies`).
-- Define validation commands (`/validate_plan_scenarios`, `/resolve_plan_scenarios`, `/align_plan_scenarios`, `/validate_scenario_fidelity`, `/diff_evaluator`, `/resolve_failed_test`, `/resolve_failed_scenario`).
+- Define validation commands (`/align_plan_scenarios`, `/validate_scenario_fidelity`, `/diff_evaluator`, `/resolve_failed_test`, `/resolve_failed_scenario`).
 - Define the `conditional_docs` guide, which maps task types to additional documentation files the agent should read before planning or building.
 - Track hash inputs for commands whose content feeds the `adwUpgrade` hash gate (declared in YAML frontmatter `hashInputs:` on each command file that affects `.adw/` regen).
 

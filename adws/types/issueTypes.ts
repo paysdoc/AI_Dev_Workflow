@@ -40,8 +40,6 @@ export type SlashCommand =
   | '/extract_dependencies'
   | '/adw_init'
   | '/scenario_writer'
-  | '/validate_plan_scenarios'
-  | '/resolve_plan_scenarios'
   | '/align_plan_scenarios'
   | '/validate_scenario_fidelity'
   | '/install'

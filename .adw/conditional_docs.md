@@ -262,7 +262,7 @@
     - When working on the promoted planner scenarios (`features/regression/planner/feature-1104.feature`, `@framework-planning-commands`, vocabulary phrases G-FP/W-FP/T-FP): the planner running the framework checkout's planning command from the worktree copy, the stand-in Claude CLI (`feature-1104-cli.ts`), the behavioural equivalence rules in `/feature` and `/chore`, or the `feature-995-prompt.ts` closure shared with `feature-994-world.ts`
     - When a promotion issue lists fewer step-def sources than the feature needs (sibling `feature-N-*.steps.ts` imports) and a Cucumber load fails with a dangling import
     - When working on the promoted `## Retry` directive scenario (`features/regression/retry-directive/feature-908.feature`, `@retry-directive`) or its step definitions (`feature-908.steps.ts`: G19, T27, G-RD1–8, W-RD1–3, T-RD1–12, hooks re-keyed from `@adw-908`)
-    - When working on the regression scenario of a resumed workflow whose plan went with its removed worktree (`features/regression/resume/feature-1078.feature`, `@plan-lost-on-resume`): its step definitions (`features/regression/step_definitions/feature-1078.steps.ts`, vocabulary phrases W-PL1 and T-PL1), the `adw-sdlc-paused-at-build.json` manifest that pauses the SDLC run at its build, or the optional recovery-state parameter of `runSurfacePhase`/`runDirectSurfacePhase`
+    - When working on the regression scenario of a resumed workflow whose plan went with its removed worktree (`features/regression/resume/feature-1078.feature`, `@plan-lost-on-resume`): its step definitions (`features/regression/step_definitions/feature-1078.steps.ts`, vocabulary phrases W-PL1 and T-PL1), the `adw-sdlc-paused-at-build.json` manifest that pauses the SDLC run at its build, or the optional recovery-state parameter of `runSurfacePhase`
     - When working on the promoted pause-queue rate-limit probe scenario (`features/regression/pause-queue/feature-902.feature`, `@pause-queue-probe`): the probe's `limited`/`unknown`/`clear` verdicts, detector parity with `handleAgentProcess`, a limited probe never striking, vocabulary phrases T-PP1/T-PP2, or the harness hooks' `@pause-queue-probe` scope
     - When working on the promoted pause-queue reset-time scenario (`features/regression/pause-queue/feature-910.feature`) or the relocated pause-queue harness step definitions (`feature-902.steps.ts`, `feature-902-queue.steps.ts`, `feature-910.steps.ts`) and the codebase backstop steps (`codebaseBackstopSteps.ts`: type-check, git/gh guard)
     - When working on the promoted review-comment screenshots scenario (`features/regression/review/feature-937.feature`, `@review-comment-screenshots`), its step-definition closure (`feature-937*.ts`), vocabulary phrases G-RS/W-RS/T-RS covering the review comment's screenshots of the judged proof run, the stand-in screenshot store and review agent, or the order-independent `CLAUDE_CODE_PATH` restore under the `@regression` teardown
@@ -276,7 +276,7 @@
     - When working on the promoted label-routing scenario (`features/regression/labels/feature-932.feature`, `@label-routing`), its step-definition closure (`feature-932*.steps.ts`, `feature-932-world.ts`, `feature-796.steps.ts`, `feature-820.steps.ts`), the recording launch boundary, the `shadowClaude()` dispatch-time Claude recorder, or vocabulary phrases G-LR/W-LR/T-LR covering `adw:none` opt-out, conflicting labels, label provisioning and routing by `adw:*` label
     - When working on the mock infrastructure layer (`test/mocks/**` — GitHub API server and its Actions-secrets route, Claude CLI stub, git remote mock and its `MOCK_GIT_LOG` invocation log, test harness) used by BDD step definitions
     - When working on the Claude CLI stub's on-demand rate-limited response (`test/mocks/stubResponse.ts`, the manifest `response` block, `MOCK_RESPONSE`/`MOCK_RATE_LIMIT_RESETS_AT`/`MOCK_RATE_LIMIT_TYPE`, the `.adw-stub-invocations` counter file)
-    - When working on the in-process surface-phase harness (`features/regression/support/phaseRun.ts`, `phaseConfig.ts`, `fixtureWorktree.ts`, `mockForgeProviders.ts`, `seededRecords.ts`, `surfaceSteps.ts`): W-S1–W-S4, G-S1–G-S4, T-S7–T-S12, the `ORCHESTRATORS`/`DIRECT_PHASES` tables, `World.scenarioProofResult`, G11's fixture worktree, `World.cleanup`, or surface rows 02–09, 12–15, 17, 18, 20–27 and 31–35
+    - When working on the in-process surface-phase harness (`features/regression/support/phaseRun.ts`, `phaseConfig.ts`, `fixtureWorktree.ts`, `mockForgeProviders.ts`, `seededRecords.ts`, `surfaceSteps.ts`): W-S1–W-S3, G-S1–G-S4, T-S7–T-S12, the `ORCHESTRATORS` table, `World.scenarioProofResult`, G11's fixture worktree, `World.cleanup`, or surface rows 02–09, 12–15, 17, 18, 20–27, 31, 32, 34 and 35
     - When working on the hermetic subprocess harness (`features/regression/support/subprocessHarness.ts`, `subprocessRun.ts`, `forgeShadow.ts`, `fixtureTargetRepo.ts`, `harnessOrchestrators.ts`, `drivers/workflowInitDriver.ts`, `subprocessSteps.ts`), the `gh` shadow (`test/mocks/gh-cli-shadow.ts`, `ghShadow*.ts`, `ADW_GH_STATE`/`ADW_GH_LOG`, `gh shadow: unsupported`), the `@subprocess` tag, W1/W9/W10, the stub's upward marker lookup (`stubMarker.ts`), or surface rows 01, 10, 11, 16, 19, 29 and 30
     - When working on the Claude CLI stub's per-command manifest routing (`byCommand`), its `{ "kind": "error" }` response, value flags (`stubArgs.ts`), or the manifest refusal guard that forbids writing `.adw/state.json` or `agents/**`
     - When working on the mock server's synchronous `dispatchMockRequest` / `getMockServerState()`, or G5/T6 reading the real spawn-gate lock
@@ -294,18 +294,16 @@
     - adws/phases/planPhase.ts
     - adws/phases/__tests__/planPhaseCommit.test.ts
     - adws/phases/__tests__/planPhaseResume.test.ts
-    - adws/phases/planValidationPhase.ts
-    - adws/phases/__tests__/planValidationPhase.test.ts
     - adws/phases/lostPlanGate.ts
     - adws/phases/__tests__/lostPlanGate.test.ts
     - adws/phases/installPhase.ts
     - adws/phases/alignmentPhase.ts
   - Conditions:
-    - When working on build, plan, plan-validation, install, or alignment phases in `adws/phases/`
+    - When working on build, plan, install, or alignment phases in `adws/phases/` (plan-scenario reconciliation is the single-pass alignment phase; there is no separate plan-validation phase)
     - When working on build continuation / resume-in-place (`buildContinuationPrompt`, `buildResumeInPlacePrompt`, `shouldResumeBuildInPlace`) from previously committed state
     - When a build never ends after the plan is done, or working on the `BUILD_COMPLETE` completion signal (`reportsBuildComplete`, the continuation prompt's `## Completion Check`, `## Scope` and `## Verification` sections, the prompt scope blocks pinned by `buildPromptsScope.test.ts`, a stopped agent that reported completion)
     - When working on the plan phase leaving the plan uncommitted in the worktree (`planPhaseCommit.test.ts`), or troubleshooting a plan that reached a commit
-    - When a resumed workflow parks as `worktree_lost` because its plan went with a removed worktree (`parkIfPlanLost`, `planCreatedByEarlierRun`), or the planner must not run again on resume
+    - When a resumed workflow parks as `worktree_lost` because its plan went with a removed worktree (`parkIfPlanLost`, `planCreatedByEarlierRun`), or the planner must not run again on resume, or the `PlanReadingPhase` (`'plan' | 'build'`) passed to `parkIfPlanLost`
   - Decisions:
     - 0023
     - 0024
@@ -609,7 +607,6 @@
     - .claude/commands/resolve_conflict.md
     - .claude/commands/resolve_failed_scenario.md
     - .claude/commands/resolve_failed_test.md
-    - .claude/commands/resolve_plan_scenarios.md
     - .claude/commands/review.md
     - .claude/commands/scenario_writer.md
     - .claude/commands/test.md
@@ -1087,10 +1084,9 @@
     - adws/agents/diffEvaluatorAgent.ts
     - adws/agents/patchAgent.ts
     - adws/agents/refactorAgent.ts
-    - adws/agents/resolutionAgent.ts
     - adws/agents/validationAgent.ts
   - Conditions:
-    - When working on review, diff evaluation, patch, refactor, resolution, or validation agents in `adws/agents/`
+    - When working on review, diff evaluation, patch, refactor, or validation agents in `adws/agents/`
     - When working on the evidence-only reviewer: the `/review` positional args (`formatReviewArgs`, `ReviewPromptContext`, `ReviewIssueKind`) or what the reviewer judges
   - Decisions:
     - 0027
