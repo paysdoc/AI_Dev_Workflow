@@ -380,6 +380,7 @@
     - When working with `runGuardedTick`, or when the cron trigger crash-loops / is respawned by the webhook after an unhandled rejection (#812)
     - When an orchestrator stranded in `starting` (or another active stage) is not picked up by the cron, `ownerDead` in the stage resolver, or `evaluateCandidateForTick` per-candidate failure containment is relevant
     - When a daily cadence pass (Promotion Proposal decision, Regression Suite audit decision, docs-index sweep) never runs or runs twice, ticks overlap because a step outlasts `POLL_INTERVAL_MS`, or when working with the per-tick `cycle` snapshot, `CadencePasses` / `boundCadencePasses()`, or `checkAndTrigger`'s injectable `passes` parameter (#1168)
+    - When a decision pass (Promotion Proposal decision, Regression Suite audit decision) does not run in the first tick after a cron (re)start, waits 24 h after every restart, or when working with `isDecisionPassCycle` / `FIRST_TICK_CYCLE` or which daily passes run at startup
   - Decisions:
     - 0012
     - 0028

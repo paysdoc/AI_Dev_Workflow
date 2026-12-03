@@ -201,10 +201,22 @@ export async function runPromotionProposalTick(
   }
 }
 
+/** `cycleCount` starts at 0 in every cron process and each tick pre-increments it. */
+const FIRST_TICK_CYCLE = 1;
+
 /**
- * Promotion decision dispatch: on a cadence-eligible cron cycle (cycleCount a multiple of
- * PROMOTION_DECISION_INTERVAL_CYCLES, about daily) invokes the pass, which acts once on each Promotion Proposal of the repo of
- * the cron's launch GitContext that the owner closed or left open for 30 days. Off-cadence cycles are a no-op. When no launch
+ * Also the first tick after a start: `cycleCount` restarts with every cron process, so a cron restarted more often than
+ * PROMOTION_DECISION_INTERVAL_CYCLES would otherwise never act on a decided proposal or audit. A repeated run is harmless:
+ * each pass leaves a decision record and finds the issue it filed by its marker line.
+ */
+function isDecisionPassCycle(cycle: number): boolean {
+  return cycle === FIRST_TICK_CYCLE || cycle % PROMOTION_DECISION_INTERVAL_CYCLES === 0;
+}
+
+/**
+ * Promotion decision dispatch: in the first tick after the cron starts and on each cadence-eligible cron cycle (cycleCount a
+ * multiple of PROMOTION_DECISION_INTERVAL_CYCLES, about daily) invokes the pass, which acts once on each Promotion Proposal of the
+ * repo of the cron's launch GitContext that the owner closed or left open for 30 days. Other cycles are a no-op. When no launch
  * context is available the pass is skipped (logged), never falling back to a cwd-derived identity. Non-fatal — any escaped
  * throw is logged and swallowed so it can never abort the cron tick. Exported (with an injectable pass) so tests can drive the
  * cadence gate, the skip, and the swallow directly.
@@ -213,7 +225,7 @@ export async function runPromotionDecisionTick(
   cycleCount: number,
   pass: (() => Promise<unknown>) | null = boundPromotionDecisionPass(),
 ): Promise<void> {
-  if (cycleCount % PROMOTION_DECISION_INTERVAL_CYCLES !== 0) return;
+  if (!isDecisionPassCycle(cycleCount)) return;
   if (pass === null) {
     log('promotionDecisionPass: no launch GitContext available — skipping pass', 'warn');
     return;
@@ -226,18 +238,18 @@ export async function runPromotionDecisionTick(
 }
 
 /**
- * Regression Suite audit decision dispatch: on the Promotion Proposal decision pass's cadence (cycleCount a multiple of
- * PROMOTION_DECISION_INTERVAL_CYCLES, about daily) invokes the pass, which acts once on each Regression Suite audit of the repo of
- * the cron's launch GitContext that the owner closed; an open audit is never touched. Off-cadence cycles are a no-op. When no
- * launch context is available the pass is skipped (logged), never falling back to a cwd-derived identity. Non-fatal — any escaped
- * throw is logged and swallowed so it can never abort the cron tick. Exported (with an injectable pass) so tests can drive the
- * cadence gate, the skip, and the swallow directly.
+ * Regression Suite audit decision dispatch: on the Promotion Proposal decision pass's cycles (the first tick after the cron
+ * starts, and each multiple of PROMOTION_DECISION_INTERVAL_CYCLES, about daily) invokes the pass, which acts once on each
+ * Regression Suite audit of the repo of the cron's launch GitContext that the owner closed; an open audit is never touched. Other
+ * cycles are a no-op. When no launch context is available the pass is skipped (logged), never falling back to a cwd-derived
+ * identity. Non-fatal — any escaped throw is logged and swallowed so it can never abort the cron tick. Exported (with an
+ * injectable pass) so tests can drive the cadence gate, the skip, and the swallow directly.
  */
 export async function runRegressionAuditDecisionTick(
   cycleCount: number,
   pass: (() => Promise<unknown>) | null = boundRegressionAuditDecisionPass(),
 ): Promise<void> {
-  if (cycleCount % PROMOTION_DECISION_INTERVAL_CYCLES !== 0) return;
+  if (!isDecisionPassCycle(cycleCount)) return;
   if (pass === null) {
     log('regressionAuditDecisionPass: no launch GitContext available — skipping pass', 'warn');
     return;
