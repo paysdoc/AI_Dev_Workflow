@@ -1,9 +1,27 @@
 import { describe, it, expect, vi } from 'vitest';
-import { handleRetryDirective, decideRetryAction, type RetryAction } from '../retryHandler';
+import { Platform } from '@paysdoc/devplatform';
+import { handleRetryDirective, decideRetryAction, buildRetryHandlerDeps, type RetryAction } from '../retryHandler';
+import { AgentStateManager } from '../../core/agentState';
 import { log } from '../../core/logger';
+import type { LaunchBoundary } from '../../core';
 import { ADW_COMMENT, makeDeps, makePauseQueueEntry, makeState } from './fixtures/retryHandlerDeps';
 
+const { spawnDetachedRecorder, acquireLockMock, releaseLockMock, postStageCommentMock } = vi.hoisted(() => ({
+  spawnDetachedRecorder: vi.fn<(command: string, args: string[]) => void>(),
+  acquireLockMock: vi.fn(() => true),
+  releaseLockMock: vi.fn(),
+  postStageCommentMock: vi.fn(),
+}));
+
 vi.mock('../../core/logger', () => ({ log: vi.fn() }));
+vi.mock('../webhookGatekeeper', () => ({ spawnDetached: spawnDetachedRecorder }));
+vi.mock('../spawnGate', () => ({ acquireIssueSpawnLock: acquireLockMock, releaseIssueSpawnLock: releaseLockMock }));
+vi.mock('../../phases/phaseCommentHelpers', () => ({ postIssueStageComment: postStageCommentMock }));
+vi.mock('../../core/pauseQueue', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../core/pauseQueue')>()),
+  readPauseQueue: vi.fn(() => []),
+  removeFromPauseQueue: vi.fn(),
+}));
 
 describe('handleRetryDirective', () => {
   it('resets merge_blocked → awaiting_merge and clears retry counter, returns true', () => {
@@ -364,4 +382,34 @@ describe('handleRetryDirective — active stages', () => {
       expect(messages.some((m) => /running orchestrator cannot be duplicated/.test(m))).toBe(true);
     });
   }
+});
+
+describe('buildRetryHandlerDeps', () => {
+  const launchBoundary = {
+    repoId: { owner: 'acme', repo: 'widgets', platform: Platform.GitHub },
+    providers: {},
+  } as unknown as LaunchBoundary;
+
+  it('forwards targetRepoArgs into the orchestrator launch of a paused retry', () => {
+    spawnDetachedRecorder.mockClear();
+    acquireLockMock.mockClear();
+    const readStateSpy = vi
+      .spyOn(AgentStateManager, 'readTopLevelState')
+      .mockReturnValue(makeState({ workflowStage: 'paused', orchestratorScript: 'adws/adwChore.tsx', issueNumber: 42 }));
+    const targetRepoArgs = ['--target-repo', 'acme/widgets', '--clone-url', 'https://example.invalid/acme/widgets.git'];
+
+    try {
+      const result = handleRetryDirective(42, [ADW_COMMENT], buildRetryHandlerDeps(launchBoundary, targetRepoArgs));
+
+      expect(result).toBe(true);
+      expect(spawnDetachedRecorder).toHaveBeenCalledOnce();
+      const [command, argv] = spawnDetachedRecorder.mock.calls[0];
+      expect(command).toBe('bunx');
+      expect(argv.slice(-targetRepoArgs.length)).toEqual(targetRepoArgs);
+      expect(argv).toEqual(['tsx', 'adws/adwChore.tsx', '42', 'test-adw-id', ...targetRepoArgs]);
+      expect(acquireLockMock).toHaveBeenCalledWith(launchBoundary.repoId, 42, process.pid);
+    } finally {
+      readStateSpy.mockRestore();
+    }
+  });
 });
