@@ -364,6 +364,7 @@
     - adws/triggers/cronProcessGuard.ts
     - adws/triggers/cronRepoResolver.ts
     - adws/triggers/cronStageResolver.ts
+    - adws/triggers/__tests__/trigger_cron.*.test.ts
   - Conditions:
     - When working with `listCronOpenIssues(issueTracker)` in `adws/triggers/cronIssueListing.ts` — the extraction of `trigger_cron.ts`'s former module-private `fetchOpenIssues` (#797), needed because the file's import-time side effects (`setInterval`, entry-script guard, boundary build) make a module-private function undrivable from a step definition; fail-soft `[]`-on-error policy, called as `cronBoundary.providers.issueTracker.listIssues({fields:[...], limit:100})`
     - When `checkAndTrigger`'s top-of-function boundary-null guard (logs and returns; only reachable when the module is imported, never at tick time) or `trigger_cron.ts` constructing zero contexts (no `gitContextForRepo` import) is relevant
@@ -378,6 +379,7 @@
     - When extending `CronIssue` with new fields or adding parameters to `filterEligibleIssues`
     - When working with `runGuardedTick`, or when the cron trigger crash-loops / is respawned by the webhook after an unhandled rejection (#812)
     - When an orchestrator stranded in `starting` (or another active stage) is not picked up by the cron, `ownerDead` in the stage resolver, or `evaluateCandidateForTick` per-candidate failure containment is relevant
+    - When a daily cadence pass (Promotion Proposal decision, Regression Suite audit decision, docs-index sweep) never runs or runs twice, ticks overlap because a step outlasts `POLL_INTERVAL_MS`, or when working with the per-tick `cycle` snapshot, `CadencePasses` / `boundCadencePasses()`, or `checkAndTrigger`'s injectable `passes` parameter (#1168)
   - Decisions:
     - 0012
     - 0028
