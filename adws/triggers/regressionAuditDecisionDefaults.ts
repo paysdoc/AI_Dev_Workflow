@@ -1,7 +1,7 @@
 /**
  * The Regression Suite audit decision pass's defaults, each bound to the launch boundary passed in and read only when called: the
- * audit and removal-issue listings, the filing of the removal issue and the decision record. The pass works on the forge only: it
- * makes no checkout and no commit.
+ * audit and removal-issue listings, the filing of the removal issue, the decision record and the repository's lock on the pass.
+ * The pass works on the forge only: it makes no checkout and no commit.
  */
 
 import type { LaunchBoundary, LogLevel } from '../core';
@@ -9,6 +9,7 @@ import type { DecisionProposalRef } from '../promotion/promotionDecider';
 import type { ImplementationIssueRef } from '../promotion/promotionImplementationIssue';
 import type { ProposalIssueSpec } from '../promotion/proposalBody';
 import { readDecisionRecord } from '../promotion/proposalDecisionRecord';
+import { DecisionPassKind, acquireDecisionPassLock, releaseDecisionPassLock } from './decisionPassLock';
 import { fileLabelledIssue, listAuditRemovalIssues, listRegressionAudits } from './regressionAuditIssues';
 
 const LABEL = 'regressionAuditDecisionPass';
@@ -25,6 +26,10 @@ export interface RegressionAuditDecisionDefaultDeps {
   fileRemovalIssue: (spec: ProposalIssueSpec) => Promise<number>;
   /** True only once a decision record can be read back from the audit's comments. */
   recordDecision: (auditNumber: number, comment: string) => boolean;
+  /** True once this run holds the repository's lock on the pass; false, logged, when another run held it for the whole wait. */
+  lockPass: () => Promise<boolean>;
+  /** Never throws. */
+  unlockPass: () => void;
 }
 
 /** The port's comment call swallows its own failure, so the record counts only once it is read back. */
@@ -45,5 +50,7 @@ export function makeRegressionAuditDecisionDefaults(boundary: LaunchBoundary, lo
     listRemovalIssues: () => listAuditRemovalIssues(boundary.providers.issueTracker),
     fileRemovalIssue: (spec) => fileLabelledIssue(boundary.providers.issueTracker, spec, UNLABELLED_COMMENT, log, LABEL),
     recordDecision: (auditNumber, comment) => recordDecision(boundary, log, auditNumber, comment),
+    lockPass: () => acquireDecisionPassLock(boundary.repoId, DecisionPassKind.RegressionAudit),
+    unlockPass: () => releaseDecisionPassLock(boundary.repoId, DecisionPassKind.RegressionAudit),
   };
 }

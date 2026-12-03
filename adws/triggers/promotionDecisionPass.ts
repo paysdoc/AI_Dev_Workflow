@@ -4,6 +4,8 @@
  * through an immediately merged pull request from the dedicated decline branch, closes an expired proposal, and leaves on each
  * proposal the decision record that keeps it from being acted on again, also after a cron restart. A failure on one proposal
  * leaves it without a record, so the next pass acts on it again; the filing and the decline are idempotent for that retry.
+ * One run per repository at a time, across the webhook and the cron, so a run that waited for another finds the decisions that
+ * run recorded, and no two runs share the decline branch's checkout.
  *
  * Identity comes entirely from the caller's launch boundary (`deps.boundary`); this module resolves none of its own.
  */
@@ -42,7 +44,7 @@ export type ProposalDecisionOutcome =
   | { readonly kind: 'failed'; readonly proposal: number; readonly detail: string };
 
 export type PromotionDecisionPassOutcome =
-  | { readonly kind: 'skipped'; readonly reason: 'listing_failed' | 'nothing_to_decide' }
+  | { readonly kind: 'skipped'; readonly reason: 'listing_failed' | 'nothing_to_decide' | 'pass_in_flight' }
   | { readonly kind: 'acted'; readonly outcomes: readonly ProposalDecisionOutcome[] };
 
 type Approval = Extract<PromotionDecision, { kind: 'approve' }>;
@@ -81,6 +83,8 @@ function resolvedDeps(deps: PromotionDecisionPassDeps, log: Logger): PromotionDe
     recordDecision: deps.recordDecision ?? defaults.recordDecision,
     closeProposal: deps.closeProposal ?? defaults.closeProposal,
     cleanupBase: deps.cleanupBase ?? defaults.cleanupBase,
+    lockPass: deps.lockPass ?? defaults.lockPass,
+    unlockPass: deps.unlockPass ?? defaults.unlockPass,
   };
 }
 
@@ -204,17 +208,13 @@ async function act(action: ProposalAction, context: PassContext): Promise<Propos
   }
 }
 
-/** Never throws: a failure on one proposal is reported in its outcome, and the next proposal is still acted on. */
-export async function runPromotionDecisionPass(passDeps: PromotionDecisionPassDeps): Promise<PromotionDecisionPassOutcome> {
-  const log = passDeps.log ?? coreLog;
-  const context: PassContext = { deps: resolvedDeps(passDeps, log), now: passDeps.now ?? new Date(), log };
-
+async function actOnDecidedProposals(context: PassContext): Promise<PromotionDecisionPassOutcome> {
   const proposals = listedProposals(context);
   if (proposals === null) return { kind: 'skipped', reason: 'listing_failed' };
 
   const actions = proposalActions(proposals, context.now);
   if (actions.length === 0) {
-    log(`${LABEL}: no Promotion Proposal awaits a decision`, 'info');
+    context.log(`${LABEL}: no Promotion Proposal awaits a decision`, 'info');
     return { kind: 'skipped', reason: 'nothing_to_decide' };
   }
 
@@ -222,4 +222,30 @@ export async function runPromotionDecisionPass(passDeps: PromotionDecisionPassDe
   const outcomes: ProposalDecisionOutcome[] = [];
   for (const action of actions) outcomes.push(await act(action, context));
   return { kind: 'acted', outcomes };
+}
+
+/** A lock that cannot be taken counts as one another run holds, so the pass still never throws. */
+async function lockedPass({ deps, log }: PassContext): Promise<boolean> {
+  try {
+    return await deps.lockPass();
+  } catch (error) {
+    log(`${LABEL}: could not take the lock on the pass: ${error}`, 'error');
+    return false;
+  }
+}
+
+/** Never throws: a failure on one proposal is reported in its outcome, and the next proposal is still acted on. */
+export async function runPromotionDecisionPass(passDeps: PromotionDecisionPassDeps): Promise<PromotionDecisionPassOutcome> {
+  const log = passDeps.log ?? coreLog;
+  const context: PassContext = { deps: resolvedDeps(passDeps, log), now: passDeps.now ?? new Date(), log };
+
+  if (!(await lockedPass(context))) {
+    log(`${LABEL}: another Promotion Proposal decision pass of this repository is still running — acting on none this time`, 'warn');
+    return { kind: 'skipped', reason: 'pass_in_flight' };
+  }
+  try {
+    return await actOnDecidedProposals(context);
+  } finally {
+    context.deps.unlockPass();
+  }
 }

@@ -3,7 +3,8 @@
  * completed with scenarios unticked it files one removal chore, and on every decided audit it leaves the decision record that
  * keeps it from being acted on again, also after a cron restart. It never closes, comments on or otherwise touches an open audit,
  * so an audit never expires. A failure on one audit leaves it without a record, so the next pass acts on it again; the filing is
- * idempotent for that retry.
+ * idempotent for that retry. One run per repository at a time, across the webhook and the cron, so a run that waited for another
+ * finds the decision that run recorded.
  *
  * Identity comes entirely from the caller's launch boundary (`deps.boundary`); this module resolves none of its own.
  */
@@ -28,7 +29,7 @@ export type AuditDecisionOutcome =
   | { readonly kind: 'failed'; readonly audit: number; readonly detail: string };
 
 export type RegressionAuditDecisionPassOutcome =
-  | { readonly kind: 'skipped'; readonly reason: 'listing_failed' | 'nothing_to_decide' }
+  | { readonly kind: 'skipped'; readonly reason: 'listing_failed' | 'nothing_to_decide' | 'pass_in_flight' }
   | { readonly kind: 'acted'; readonly outcomes: readonly AuditDecisionOutcome[] };
 
 type Removal = Extract<AuditDecision, { kind: 'remove' }>;
@@ -58,6 +59,8 @@ function resolvedDeps(deps: RegressionAuditDecisionPassDeps, log: Logger): Regre
     listRemovalIssues: deps.listRemovalIssues ?? defaults.listRemovalIssues,
     fileRemovalIssue: deps.fileRemovalIssue ?? defaults.fileRemovalIssue,
     recordDecision: deps.recordDecision ?? defaults.recordDecision,
+    lockPass: deps.lockPass ?? defaults.lockPass,
+    unlockPass: deps.unlockPass ?? defaults.unlockPass,
   };
 }
 
@@ -103,17 +106,13 @@ async function act({ audit, decision }: AuditAction, context: PassContext): Prom
   }
 }
 
-/** Never throws: a failure on one audit is reported in its outcome, and the next audit is still acted on. */
-export async function runRegressionAuditDecisionPass(passDeps: RegressionAuditDecisionPassDeps): Promise<RegressionAuditDecisionPassOutcome> {
-  const log = passDeps.log ?? coreLog;
-  const context: PassContext = { deps: resolvedDeps(passDeps, log), log };
-
+async function actOnDecidedAudits(context: PassContext): Promise<RegressionAuditDecisionPassOutcome> {
   const audits = listedAudits(context);
   if (audits === null) return { kind: 'skipped', reason: 'listing_failed' };
 
   const actions = auditActions(audits);
   if (actions.length === 0) {
-    log(`${LABEL}: no Regression Suite audit awaits a decision`, 'info');
+    context.log(`${LABEL}: no Regression Suite audit awaits a decision`, 'info');
     return { kind: 'skipped', reason: 'nothing_to_decide' };
   }
 
@@ -121,4 +120,30 @@ export async function runRegressionAuditDecisionPass(passDeps: RegressionAuditDe
   const outcomes: AuditDecisionOutcome[] = [];
   for (const action of actions) outcomes.push(await act(action, context));
   return { kind: 'acted', outcomes };
+}
+
+/** A lock that cannot be taken counts as one another run holds, so the pass still never throws. */
+async function lockedPass({ deps, log }: PassContext): Promise<boolean> {
+  try {
+    return await deps.lockPass();
+  } catch (error) {
+    log(`${LABEL}: could not take the lock on the pass: ${error}`, 'error');
+    return false;
+  }
+}
+
+/** Never throws: a failure on one audit is reported in its outcome, and the next audit is still acted on. */
+export async function runRegressionAuditDecisionPass(passDeps: RegressionAuditDecisionPassDeps): Promise<RegressionAuditDecisionPassOutcome> {
+  const log = passDeps.log ?? coreLog;
+  const context: PassContext = { deps: resolvedDeps(passDeps, log), log };
+
+  if (!(await lockedPass(context))) {
+    log(`${LABEL}: another Regression Suite audit decision pass of this repository is still running — acting on none this time`, 'warn');
+    return { kind: 'skipped', reason: 'pass_in_flight' };
+  }
+  try {
+    return await actOnDecidedAudits(context);
+  } finally {
+    context.deps.unlockPass();
+  }
 }
