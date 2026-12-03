@@ -156,6 +156,25 @@ function boundRegressionAuditDecisionPass(): (() => Promise<unknown>) | null {
   return boundary ? () => runRegressionAuditDecisionPass({ boundary }) : null;
 }
 
+/** The passes a tick runs on their cadence, so that a tick can be given its own. */
+export interface CadencePasses {
+  readonly promotionProposal: (() => Promise<unknown>) | null;
+  readonly perIssueSweep: (() => Promise<unknown>) | null;
+  readonly promotionDecision: (() => Promise<unknown>) | null;
+  readonly regressionAuditDecision: (() => Promise<unknown>) | null;
+  readonly docsIndexSweep: (() => Promise<unknown>) | null;
+}
+
+function boundCadencePasses(): CadencePasses {
+  return {
+    promotionProposal: boundPromotionProposalPass(),
+    perIssueSweep: boundPerIssueSweep(),
+    promotionDecision: boundPromotionDecisionPass(),
+    regressionAuditDecision: boundRegressionAuditDecisionPass(),
+    docsIndexSweep: boundDocsIndexSweep(),
+  };
+}
+
 /**
  * Promotion Proposal dispatch: on a cadence-eligible cron cycle (cycleCount a multiple of
  * PROMOTION_PROPOSAL_INTERVAL_CYCLES, about daily) invokes the pass, which files one Promotion Proposal
@@ -455,40 +474,41 @@ async function handleAuthGateTick(boundary: LaunchBoundary): Promise<boolean> {
   return true;
 }
 
-/** Boundary defaults to `cronBoundary` (same idiom as `runPerIssueScenarioSweepTick`); exported so tests can drive one tick against a fake boundary. */
-export async function checkAndTrigger(boundary: LaunchBoundary | null = cronBoundary): Promise<void> {
+/** Boundary defaults to `cronBoundary` and passes to the ones bound to it (same idiom as `runPerIssueScenarioSweepTick`); exported so tests can drive one tick against a fake boundary and passes. */
+export async function checkAndTrigger(boundary: LaunchBoundary | null = cronBoundary, passes: CadencePasses = boundCadencePasses()): Promise<void> {
   if (!boundary) {
     log('checkAndTrigger: no launch boundary (module imported, not launched) — skipping tick', 'warn');
     return;
   }
 
-  cycleCount += 1;
+  // setInterval starts the next tick while this one may still be awaiting, so every gate reads this tick's cycle, never the shared counter.
+  const cycle = ++cycleCount;
 
   if (await handleAuthGateTick(boundary)) return;
 
-  await runPauseQueueScanTick(cycleCount);
+  await runPauseQueueScanTick(cycle);
   await scanAuthQueue(boundary, buildTargetRepoArgs());
 
-  if (cycleCount % HUNG_DETECTOR_INTERVAL_CYCLES === 0) {
+  if (cycle % HUNG_DETECTOR_INTERVAL_CYCLES === 0) {
     runHungDetectorSweep(Date.now());
   }
 
-  await runJanitorTick(cycleCount);
+  await runJanitorTick(cycle);
 
   // Before the sweep, so that a proposal filed in a tick shields its candidates from that tick's sweep.
-  await runPromotionProposalTick(cycleCount);
+  await runPromotionProposalTick(cycle, passes.promotionProposal);
 
   // The cadence gate, the no-launch-context skip, and the non-fatal swallow all live inside
   // runPerIssueScenarioSweepTick.
-  await runPerIssueScenarioSweepTick(cycleCount);
+  await runPerIssueScenarioSweepTick(cycle, passes.perIssueSweep);
 
   // After the sweep: that sweep still keeps the candidates of a proposal decided in this tick, and the next one lists the
   // implementation issue that keeps the approved ones.
-  await runPromotionDecisionTick(cycleCount);
-  await runRegressionAuditDecisionTick(cycleCount);
+  await runPromotionDecisionTick(cycle, passes.promotionDecision);
+  await runRegressionAuditDecisionTick(cycle, passes.regressionAuditDecision);
 
   // The gate and the non-fatal swallow both live inside runDocsIndexSweepTick.
-  await runDocsIndexSweepTick(cycleCount);
+  await runDocsIndexSweepTick(cycle, passes.docsIndexSweep);
 
   const now = Date.now();
   const cancelledThisCycle = new Set<number>();
