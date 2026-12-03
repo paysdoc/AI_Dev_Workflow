@@ -1150,6 +1150,7 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   ├── cronIssueListing.ts  # Cron's open-issue listing, extracted from trigger_cron (module-private functions there aren't step-def-drivable)
 │   ├── cronLabelEligibility.ts  # Pure label-recovery decision for cron backlog sweeper — spawns adw:*-labelled issues with no state
 │   ├── cronLaunchLedger.ts  # The takeover launches this cron process made, by issue, so the next poll does not launch a second orchestrator while the first is still starting up and has not yet taken the spawn lock
+│   ├── decisionPassLock.ts  # One decision pass per repository and per pass kind at a time across the webhook and cron processes (record under agents/decision_pass_locks/, spawn-lock idiom: pid + start time, taken over once the holder is dead)
 │   ├── devServerJanitor.ts  # Janitor probe that kills stale dev server processes in ADW-managed (.adw-marked) target repo worktrees; leaves a worktree alone while a live process (such as adwMerge) holds its issue's spawn lock
 │   ├── deviceJanitor.ts  # Janitor probe that removes emulators and simulators left behind by dead workflows (orchestrator not running and no live holder of the issue's spawn lock, worktree outside the dev-server janitor grace period)
 │   ├── docsIndexSweep.ts  # Cron probe for docs-index health sweep
@@ -1172,6 +1173,7 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   ├── cronProcessGuard.ts  # Duplicate cron process prevention
 │   ├── cronRepoResolver.ts  # Cron repo identity resolution (testable, extracted from trigger_cron)
 │   ├── cronStageResolver.ts  # Cron stage resolution from top-level state file (testable)
+│   ├── issueClosedDecisionRouter.ts  # issues.closed routing to the decision pass a closed issue's exact label calls for (`promotion-proposal` → Promotion Proposal decision pass, Regression Suite audit label → audit decision pass); the cron's cadence passes stay the safety net
 │   ├── issueClosedUnblockRouter.ts  # Pure selection + DI orchestration for issues.closed dependency-unblock; uses extractDependencies (prose-aware) instead of heading-only parseDependencies
 │   ├── issueDependencies.ts
 │   ├── issueEligibility.ts
