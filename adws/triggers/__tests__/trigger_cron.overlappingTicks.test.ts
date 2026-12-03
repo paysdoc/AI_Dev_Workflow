@@ -5,6 +5,9 @@
  * Every cadence is mocked to CADENCE. This file is the only caller of `checkAndTrigger` in its module instance, and every
  * call passes a boundary, so `ticksStarted` equals the module's own cycle counter. The mocks below keep a tick hermetic,
  * as in trigger_cron.test.ts.
+ *
+ * The first-tick test drives the module's first tick, so it must remain the first test to start one. The tests after it
+ * never see that cycle: `advanceUntilCadenceIn` aligns from `ticksStarted` to the next multiple of CADENCE.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -197,6 +200,33 @@ function parkNextAuthQueueScan(started: Gate, release: Gate): void {
     return 0;
   });
 }
+
+describe('checkAndTrigger — the first tick after the cron starts', () => {
+  it('runs only the two decision passes in the first tick after the cron starts, and no gated pass in a second tick that starts while the first is still deciding', async () => {
+    expect(ticksStarted).toBe(0);
+    const started = gate();
+    const release = gate();
+    const first: string[] = [];
+    const second: string[] = [];
+    const slowDecision = async (): Promise<void> => {
+      first.push('promotionDecision');
+      started.open();
+      await release.opened;
+    };
+
+    const firstTick = startTick({ ...recordingPasses(first), promotionDecision: slowDecision });
+    await started.opened;
+    await startTick(recordingPasses(second));
+    release.open();
+    await firstTick;
+
+    expect(first).toEqual(['promotionDecision', 'regressionAuditDecision']);
+    expect(second).toEqual([]);
+    expect(findHungOrchestrators).not.toHaveBeenCalled();
+    expect(runJanitorPass).not.toHaveBeenCalled();
+    expect(runDeviceJanitorPass).not.toHaveBeenCalled();
+  });
+});
 
 describe('checkAndTrigger — ticks that overlap', () => {
   beforeEach(() => {
