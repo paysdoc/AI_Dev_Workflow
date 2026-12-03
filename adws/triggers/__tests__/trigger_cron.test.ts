@@ -306,9 +306,36 @@ describe('runPromotionProposalTick', () => {
   });
 });
 
+const DECISION_CYCLES: ReadonlyArray<readonly [number, boolean]> = [
+  [1, true],
+  [2, false],
+  [PROMOTION_DECISION_INTERVAL_CYCLES - 1, false],
+  [PROMOTION_DECISION_INTERVAL_CYCLES, true],
+  [PROMOTION_DECISION_INTERVAL_CYCLES + 1, false],
+  [2 * PROMOTION_DECISION_INTERVAL_CYCLES, true],
+];
+
 describe('runPromotionDecisionTick', () => {
   beforeEach(() => {
     vi.mocked(log).mockClear();
+  });
+
+  it.each(DECISION_CYCLES)('on cycle %i dispatches the pass: %s', async (cycle, dispatched) => {
+    const pass = vi.fn(() => Promise.resolve());
+    await runPromotionDecisionTick(cycle, pass);
+    expect(pass).toHaveBeenCalledTimes(dispatched ? 1 : 0);
+  });
+
+  it('logs the no-launch-GitContext skip on the first tick after the cron starts when the thunk is null', async () => {
+    await runPromotionDecisionTick(1, null);
+    expect(log).toHaveBeenCalledWith('promotionDecisionPass: no launch GitContext available — skipping pass', 'warn');
+  });
+
+  it('swallows a pass that throws on the first tick after the cron starts, and the tick still resolves', async () => {
+    const pass = vi.fn(() => Promise.reject(new Error('injected transient failure')));
+    await expect(runPromotionDecisionTick(1, pass)).resolves.toBeUndefined();
+    expect(pass).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('promotionDecisionPass: pass failed (non-fatal)'), 'error');
   });
 
   it('dispatches the injected pass exactly once on a cadence-eligible cycle', async () => {
@@ -339,6 +366,24 @@ describe('runPromotionDecisionTick', () => {
 describe('runRegressionAuditDecisionTick', () => {
   beforeEach(() => {
     vi.mocked(log).mockClear();
+  });
+
+  it.each(DECISION_CYCLES)('on cycle %i dispatches the pass: %s', async (cycle, dispatched) => {
+    const pass = vi.fn(() => Promise.resolve());
+    await runRegressionAuditDecisionTick(cycle, pass);
+    expect(pass).toHaveBeenCalledTimes(dispatched ? 1 : 0);
+  });
+
+  it('logs the no-launch-GitContext skip on the first tick after the cron starts when the thunk is null', async () => {
+    await runRegressionAuditDecisionTick(1, null);
+    expect(log).toHaveBeenCalledWith('regressionAuditDecisionPass: no launch GitContext available — skipping pass', 'warn');
+  });
+
+  it('swallows a pass that throws on the first tick after the cron starts, and the tick still resolves', async () => {
+    const pass = vi.fn(() => Promise.reject(new Error('injected transient failure')));
+    await expect(runRegressionAuditDecisionTick(1, pass)).resolves.toBeUndefined();
+    expect(pass).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('regressionAuditDecisionPass: pass failed (non-fatal)'), 'error');
   });
 
   it('runs the pass on a PROMOTION_DECISION_INTERVAL_CYCLES multiple', async () => {
