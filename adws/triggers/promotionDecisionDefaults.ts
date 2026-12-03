@@ -1,8 +1,8 @@
 /**
  * The Promotion Proposal decision pass's defaults, each bound to the launch boundary passed in and read only when called: the
  * proposal and implementation-issue listings, a checkout of the default branch on the dedicated decline branch, the decline
- * landed through an immediately merged pull request, the filing of the implementation issue, the decision record and the
- * close of an expired proposal.
+ * landed through an immediately merged pull request, the filing of the implementation issue, the decision record, the
+ * close of an expired proposal and the repository's lock on the pass.
  */
 
 import * as fs from 'fs';
@@ -14,6 +14,7 @@ import type { DecisionProposalRef } from '../promotion/promotionDecider';
 import type { ImplementationIssueRef } from '../promotion/promotionImplementationIssue';
 import type { ProposalIssueSpec } from '../promotion/proposalBody';
 import { readDecisionRecord } from '../promotion/proposalDecisionRecord';
+import { DecisionPassKind, acquireDecisionPassLock, releaseDecisionPassLock } from './decisionPassLock';
 import { cleanupSweepBase, persistCommitViaPr, prepareSweepBase, type SweepBase, type SweepPersistSpec } from './perIssueSweepPersist';
 import { listDecisionProposals, listImplementationIssues } from './promotionProposalIssues';
 
@@ -50,6 +51,10 @@ export interface PromotionDecisionDefaultDeps {
   closeProposal: (proposalNumber: number) => Promise<boolean>;
   /** Never throws. */
   cleanupBase: (base: SweepBase) => void;
+  /** True once this run holds the repository's lock on the pass; false, logged, when another run held it for the whole wait. */
+  lockPass: () => Promise<boolean>;
+  /** Never throws. */
+  unlockPass: () => void;
 }
 
 export function nominationDeclineSpec(proposalNumber: number): SweepPersistSpec {
@@ -120,5 +125,7 @@ export function makePromotionDecisionDefaults(boundary: LaunchBoundary, log: Log
     recordDecision: (proposalNumber, comment) => recordDecision(boundary, log, proposalNumber, comment),
     closeProposal: (proposalNumber) => boundary.providers.issueTracker.closeIssue(proposalNumber),
     cleanupBase: cleanupSweepBase,
+    lockPass: () => acquireDecisionPassLock(boundary.repoId, DecisionPassKind.Promotion),
+    unlockPass: () => releaseDecisionPassLock(boundary.repoId, DecisionPassKind.Promotion),
   };
 }

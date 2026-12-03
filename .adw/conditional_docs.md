@@ -380,6 +380,7 @@
     - When working with `runGuardedTick`, or when the cron trigger crash-loops / is respawned by the webhook after an unhandled rejection (#812)
     - When an orchestrator stranded in `starting` (or another active stage) is not picked up by the cron, `ownerDead` in the stage resolver, or `evaluateCandidateForTick` per-candidate failure containment is relevant
     - When a daily cadence pass (Promotion Proposal decision, Regression Suite audit decision, docs-index sweep) never runs or runs twice, ticks overlap because a step outlasts `POLL_INTERVAL_MS`, or when working with the per-tick `cycle` snapshot, `CadencePasses` / `boundCadencePasses()`, or `checkAndTrigger`'s injectable `passes` parameter (#1168)
+    - When a decision pass (Promotion Proposal decision, Regression Suite audit decision) does not run in the first tick after a cron (re)start, waits 24 h after every restart, or when working with `isDecisionPassCycle` / `FIRST_TICK_CYCLE` or which daily passes run at startup
   - Decisions:
     - 0012
     - 0028
@@ -418,6 +419,7 @@
     - When a webhook event handler throw is crashing (or should be prevented from crashing) the long-running `trigger_webhook.ts` process
     - When troubleshooting why a webhook delivery got no response, a dropped connection, or a `502` from the tunnel, or why GitHub's delivery log shows the server as down
     - When wiring a new synchronous or asynchronous webhook request-path call that must be contained by `dispatchWebhookEvent`/`containEventFailure` or reported via `reportWebhookEventFailure`
+    - When the `issues.closed` branch's start of the Promotion Proposal / Regression Suite audit decision passes (`startDecisionPassesOnClose`) is relevant to the webhook dispatch
     - When troubleshooting wrong-base-repo on the webhook takeover path (ambient `cwd` replaced by per-event `gitContext.basePath`)
     - When editing the per-event cwd-isolation assertions in `webhookRepoResolver.test.ts` (§3a, §4) — they are pinned by `getCurrentBranch()` (a git op), not `defaultBranch()`, because repo-API `gh` calls became framework-rooted in issue #775 and no longer carry per-repo cwd signal
   - Decisions:
@@ -480,6 +482,11 @@
     - adws/triggers/promotionProposal*.ts
     - adws/triggers/promotionDecision*.ts
     - adws/triggers/regressionAudit*.ts
+    - adws/triggers/decisionPassLock.ts
+    - adws/triggers/issueClosedDecisionRouter.ts
+    - adws/triggers/__tests__/decisionPassLock.test.ts
+    - adws/triggers/__tests__/issueClosedDecisionRouter.test.ts
+    - adws/triggers/__tests__/trigger_webhook.issueClosed.test.ts
     - adws/agents/regressionAuditAgent.ts
     - adws/adwRegressionAudit.tsx
     - .claude/commands/audit_regression_suite.md
@@ -499,6 +506,8 @@
     - When working on the proposal analysis: `runProposalAnalysisAgent`, `extractProposalAnalyses`, the `/promote_regression_vocabulary` command or the `promote-regression-vocabulary` skill
     - When an issue carries the `regression-promotion` label, which skips the scenario-writing phase (`shouldSkipScenarioAuthoring`) and makes the review treat it as `ReviewIssueKind.Promotion`
     - When working on the vocabulary registry parser or the scenario parser in `adws/promotion/` (`parseVocabulary`, `parseScenarios`), including scenarios nested in `Rule:` blocks
+    - When closing a `regression-audit` or `promotion-proposal` issue should (or does not) file the removal chore or implementation issue right away: the `issues.closed` webhook start (`decisionPassesOnClose`, `startDecisionPassesOnClose`, `DECISION_PASS_RUNNERS`, `issueClosedDecisionRouter.ts`)
+    - When working on the cross-process decision pass lock (`acquireDecisionPassLock`, `releaseDecisionPassLock`, `DecisionPassKind`, `DECISION_PASS_LOCK_WAIT`, `agents/decision_pass_locks/`, the `lockPass` / `unlockPass` deps), the `pass_in_flight` skip, or a webhook and cron run both filing a removal or implementation issue for one decision
   - Decisions:
     - 0068
 

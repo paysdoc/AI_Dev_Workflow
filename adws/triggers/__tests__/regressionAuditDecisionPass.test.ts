@@ -55,6 +55,8 @@ function passDeps(audits: readonly DecisionProposalRef[], removalIssues: readonl
       events.push(`record #${auditNumber}`);
       return true;
     }),
+    lockPass: vi.fn(async (): Promise<boolean> => true),
+    unlockPass: vi.fn(),
     ...overrides,
   };
   return { deps, filed, records, events, log };

@@ -110,6 +110,8 @@ export function passDeps({ proposals, features = FEATURES, implementationIssues 
       return true;
     }),
     cleanupBase: vi.fn(),
+    lockPass: vi.fn(async (): Promise<boolean> => true),
+    unlockPass: vi.fn(),
     ...overrides,
   };
   return { deps, filed, declines, records, events, log };
