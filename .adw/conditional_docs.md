@@ -451,6 +451,7 @@
     - adws/core/resumePolicy.ts
     - adws/core/__tests__/resumePolicy.test.ts
     - adws/triggers/__tests__/retryHandler.test.ts
+    - adws/triggers/__tests__/trigger_webhook.test.ts
     - adws/phases/sdlcReviewHandoff.ts
   - Conditions:
     - When working on orchestrator takeover, cross-trigger concurrency guards, spawn gating, pause queue scanning, or merge dispatch gating
@@ -460,6 +461,7 @@
     - When working on the pause-queue resume path (`pauseQueueResume.ts`) — `resumeWorkflow` removes the queue entry before spawning the orchestrator (remove-before-spawn) and re-appends it with a strike via `appendToPauseQueue` if the spawn fails inside its readiness window
     - When working on the exhaustive workflow-stage classifier, the bounded resume-cap policy, the `## Retry` directive handler, or `review_failed`/SDLC review-handoff recovery
     - When a `starting` orchestrator is deferred, taken over, or reset, when a spawn lock held by the cron's own pid blocks an orchestrator, or `evaluateCandidate` leaks its lock on a throw
+    - When a `## Retry` relaunch runs against the wrong repository, or when `buildRetryHandlerDeps(boundary, targetRepoArgs)` forwarding of `--target-repo`/`--clone-url` (including the webhook's `webhookTargetRepoArgs`) into the orchestrator launch argv is being changed or tested
   - Decisions:
     - 0012
     - 0025
