@@ -18,6 +18,7 @@ The build and plan phases translate issue analysis into a committed implementati
 
 ## Contracts & Invariants
 
+- `parkIfPlanLost(config, phase)` takes a `PlanReadingPhase` (`'plan' | 'build'`, from `adws/forge/parkComment.ts`); only the plan and build phases read the plan and can park on a lost one
 - `installPhase.ts` always returns a cost result (possibly zero-cost); it never throws — errors are caught and logged
 - `planPhase.ts` skips the plan agent when `planFileExists()` returns true (idempotent on recovery)
 - The plan phase adds no commit and runs no guard: the plan, and every other change the planner makes (`.claude/` and `.adw/` included), stays uncommitted in the worktree. The per-issue scenario file and the other changes land in the next commit that stages the whole worktree (`alignment-agent`, otherwise `build-agent`).
