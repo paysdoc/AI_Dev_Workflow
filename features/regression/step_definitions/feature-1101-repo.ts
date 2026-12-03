@@ -63,9 +63,3 @@ export function baseTipOnOrigin(repo: RepoFixture): string {
 export function branchHoldsBaseTip(workflow: Workflow): boolean {
   return originBranchHolds(workflow.repo, workflow.headBranch, baseTipOnOrigin(workflow.repo));
 }
-
-/** What `git log --oneline <old head>..<base tip>` prints in the workspace, newest first with merge commits left out. */
-export function onelineBetween(repo: RepoFixture, oldHead: string): string[] {
-  const printed = realGit(repo.workspacePath, 'log', '--oneline', '--no-merges', `${oldHead}..origin/${repo.baseBranch}`);
-  return printed === '' ? [] : printed.split('\n');
-}

@@ -17,7 +17,6 @@ import { executeDiffEvaluationPhase } from '../../../adws/phases/diffEvaluationP
 import { executeDocumentPhase } from '../../../adws/phases/documentPhase.ts';
 import { executeInstallPhase } from '../../../adws/phases/installPhase.ts';
 import { executePlanPhase } from '../../../adws/phases/planPhase.ts';
-import { executePlanValidationPhase } from '../../../adws/phases/planValidationPhase.ts';
 import { executePRPhase } from '../../../adws/phases/prPhase.ts';
 import { executePRReviewBuildPhase, executePRReviewCommitPushPhase, executePRReviewPlanPhase } from '../../../adws/phases/prReviewPhase.ts';
 import type { PRReviewWorkflowConfig } from '../../../adws/phases/prReviewPhase.ts';
@@ -146,13 +145,6 @@ const ORCHESTRATORS: Readonly<Record<string, OrchestratorDefinition>> = {
   'plan-build-document': { id: OrchestratorId.PlanBuildDocument, issueType: '/feature', phases: { document: { fn: executeDocumentPhase } } },
 };
 
-// No orchestrator in adws/*.tsx runs these. A row drives one with no phase name, under adwSdlc's identity, the pipeline plan validation was written for.
-const DIRECT_PHASES: Readonly<Record<string, PhaseDefinition>> = {
-  'plan validation': { fn: executePlanValidationPhase },
-};
-
-export const DIRECT_PHASE_ORCHESTRATOR = 'sdlc';
-
 /** `agents/<adwId>/` holds real workflows' state too, so the harness clears only the directories of adwIds made up for surface rows. */
 const SURFACE_ADW_ID = /^surface-[a-z0-9-]+$/;
 
@@ -166,12 +158,6 @@ export function phaseDefinition(orchestratorName: string, phase: string): PhaseD
   const { phases } = orchestratorDefinition(orchestratorName);
   const definition = phases[phase];
   assert.ok(definition, `Unknown phase "${phase}" of the "${orchestratorName}" orchestrator. The surface harness drives: ${Object.keys(phases).join(', ')}`);
-  return definition;
-}
-
-export function directPhaseDefinition(phase: string): PhaseDefinition {
-  const definition = DIRECT_PHASES[phase];
-  assert.ok(definition, `Unknown direct phase "${phase}". No orchestrator runs: ${Object.keys(DIRECT_PHASES).join(', ')}`);
   return definition;
 }
 

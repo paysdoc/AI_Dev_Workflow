@@ -12,7 +12,7 @@ import { REPO_ROOT } from '../../../adws/core/config.ts';
 import { DEVICE_SOURCE_SECTION_TITLES } from '../../../adws/core/deviceSourceConfig.ts';
 import { parseMarkdownSections, sectionValue } from '../../../adws/core/markdownSections.ts';
 
-import { renderProjectMd, type AdwFiles } from '../../regression/step_definitions/feature-992-adw-files.ts';
+import { type AdwFiles } from '../../regression/step_definitions/feature-992-adw-files.ts';
 
 const ADW_INIT = path.join(REPO_ROOT, '.claude/commands/adw_init.md');
 const MOBILE = 'mobile:kotlincm';
@@ -124,12 +124,6 @@ function deviceSourcesWrittenOver(found: string): Map<string, string> {
   const preserves = bullet.some(line => line.includes(PRESERVE_VALUE));
   const owner = parseMarkdownSections(found);
   return new Map(DEVICE_SOURCE_HEADINGS.map((heading): [string, string] => [heading, (preserves ? sectionValue(owner, heading) : null) ?? deviceSourceDefault(bullet, heading)]));
-}
-
-/** The ".adw/project.md" the prompt has the agent write, over the one it found in its worktree, for a repository whose owner set the type by hand. */
-export function projectMdWrittenOver(applicationType: string, found: string): string {
-  assert.strictEqual(applicationType, MOBILE, `The prompt's descriptors are read for "${MOBILE}" only`);
-  return renderProjectMd({ applicationType, project: deviceSourcesWrittenOver(found) });
 }
 
 /** The files of ".adw/" the prompt has the agent write for a repository whose owner set the type by hand, and none of its device sources, and that has no manifest. */

@@ -47,7 +47,5 @@ After({ tags: '@regression' }, async function (this: RegressionWorld) {
   this.targetBranch = '';
   this.harnessEnv = {};
   this.phaseOutcome = undefined;
-  this.lifecycleOutcome = undefined;
-  this.depauditOutcome = undefined;
   this.cleanup = [];
 });

@@ -17,7 +17,7 @@
  * the mock so the already-registered T2/T3/T14 assertions observe them.
  */
 
-import { Given, When, Then, Before, After, BeforeAll, AfterAll, type DataTable } from '@cucumber/cucumber';
+import { Given, Then, Before, After, BeforeAll, AfterAll } from '@cucumber/cucumber';
 import assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -28,7 +28,7 @@ import { fileURLToPath } from 'url';
 import type { RegressionWorld } from '../../regression/step_definitions/world.ts';
 import { setupMockInfrastructure, teardownMockInfrastructure } from '../../../test/mocks/test-harness.ts';
 import { PROBE_INTERVAL_CYCLES } from '../../../adws/core/index.ts';
-import { readPauseQueue, appendToPauseQueue, updatePauseQueueEntry, PAUSE_QUEUE_PATH, type PausedWorkflow } from '../../../adws/core/pauseQueue.ts';
+import { readPauseQueue, appendToPauseQueue, PAUSE_QUEUE_PATH, type PausedWorkflow } from '../../../adws/core/pauseQueue.ts';
 import { AgentStateManager } from '../../../adws/core/agentState.ts';
 import { scanPauseQueue } from '../../../adws/triggers/pauseQueueScanner.ts';
 import { probeRateLimit } from '../../../adws/triggers/rateLimitProbe.ts';
@@ -58,73 +58,8 @@ export interface SeededEntry {
   baselineProbeFailures: number;
 }
 
-/**
- * Lets feature-910.steps.ts register an entry written by the REAL pause path (not this
- * file's fixture-orchestrator Given) into the same seeded map, so the shared queue/relaunch
- * Then-steps below find it by issue number and the existing After hook's cleanup loop
- * (pkill by scriptPath, rmSync worktreePath/agents/<adwId>) reaches it too.
- */
-export function registerSeededEntry(issueNumber: number, seeded: SeededEntry): void {
-  world.seeded.set(issueNumber, seeded);
-}
-
 export function getSeededEntry(issueNumber: number): SeededEntry | undefined {
   return world.seeded.get(issueNumber);
-}
-
-/**
- * feature-910's "the cron host's clock reads {string}" pins the instant `scanPauseQueue`
- * hands the decider. Cleared by feature-910.steps.ts's own After hook.
- */
-let pinnedClock: Date | null = null;
-export function setPinnedClock(date: Date | null): void {
-  pinnedClock = date;
-}
-
-/**
- * feature-910's end-to-end journey drives the REAL pause path, so its queue entry names a
- * real orchestrator script. Shadowing `bunx` on PATH (mirroring this file's `gh` shadow)
- * intercepts the relaunch before `tsx` ever runs the real script, recording argv in the
- * same [issueNumber, adwId, ...extraArgs] shape the fixture orchestrator records so the
- * shared "relaunched under its original adwId" Then-step needs no changes.
- */
-let bunxMockDir: string | null = null;
-let interceptRelaunchViaBunx = false;
-let bunxInvocationLogPath: string | null = null;
-
-export function enableBunxRelaunchIntercept(logPath: string): void {
-  interceptRelaunchViaBunx = true;
-  bunxInvocationLogPath = logPath;
-}
-
-export function disableBunxRelaunchIntercept(): void {
-  interceptRelaunchViaBunx = false;
-  bunxInvocationLogPath = null;
-}
-
-function createBunxMockDir(): string {
-  const dir = fs.mkdtempSync(path.join(tmpdir(), 'adw-910-bunx-mock-'));
-  const stubPath = path.join(dir, 'bunx-stub.ts');
-  const stubSource = [
-    "import { appendFileSync } from 'fs';",
-    '',
-    '// argv: [\'tsx\', resolvedScript, issueNumber, adwId, ...extraArgs] — drop the first two',
-    "// so the record matches the fixture orchestrator's own [issueNumber, adwId, ...] shape.",
-    'const argv = process.argv.slice(4);',
-    "const logPath = process.env['ADW_910_BUNX_LOG'];",
-    'if (logPath) {',
-    "  appendFileSync(logPath, JSON.stringify({ argv }) + '\\n');",
-    '}',
-    "// Stays alive past the resume path's readiness window; killed in After by adwId.",
-    'setInterval(() => {}, 60_000);',
-  ].join('\n') + '\n';
-  fs.writeFileSync(stubPath, stubSource, 'utf-8');
-
-  const wrapperPath = path.join(dir, 'bunx');
-  const wrapperSource = ['#!/bin/sh', `exec bun "${stubPath}" "$@"`].join('\n') + '\n';
-  fs.writeFileSync(wrapperPath, wrapperSource, { mode: 0o755 });
-
-  return dir;
 }
 
 const world: {
@@ -190,7 +125,6 @@ function createGhMockDir(): string {
 
 BeforeAll(function () {
   ghMockDir = createGhMockDir();
-  bunxMockDir = createBunxMockDir();
 });
 
 AfterAll(function () {
@@ -198,10 +132,6 @@ AfterAll(function () {
     try { fs.rmSync(ghMockDir, { recursive: true, force: true }); } catch { /* best effort */ }
   }
   ghMockDir = null;
-  if (bunxMockDir) {
-    try { fs.rmSync(bunxMockDir, { recursive: true, force: true }); } catch { /* best effort */ }
-  }
-  bunxMockDir = null;
 });
 
 Before({ tags: '(@pause-queue-probe or @adw-907 or @adw-910 or @adw-911 or @pause-queue-reset-time or @pause-queue-ownership or @rate-limit-detection) and not @adw-908 and not @adw-812' }, async function (this: RegressionWorld) {
@@ -316,15 +246,6 @@ Given(
   },
 );
 
-Given(
-  'the paused workflow for issue {int} has already recorded {int} unknown probe failures',
-  function (issueNumber: number, failures: number) {
-    const seeded = requireSeeded(issueNumber);
-    updatePauseQueueEntry(seeded.entry.adwId, { probeFailures: failures });
-    seeded.baselineProbeFailures = failures;
-  },
-);
-
 export async function replayGhCommentLog(): Promise<void> {
   if (!fs.existsSync(world.ghLogPath)) return;
   const content = fs.readFileSync(world.ghLogPath, 'utf-8');
@@ -342,68 +263,11 @@ export async function replayGhCommentLog(): Promise<void> {
   }
 }
 
-/** Shadows `bunx` on PATH for the duration of `fn`, mirroring the `gh` shadow above. */
-async function withBunxShadow(fn: () => Promise<void>): Promise<void> {
-  if (!interceptRelaunchViaBunx || !bunxMockDir) {
-    await fn();
-    return;
-  }
-  const savedPath = process.env['PATH'];
-  process.env['PATH'] = `${bunxMockDir}:${savedPath ?? ''}`;
-  process.env['ADW_910_BUNX_LOG'] = bunxInvocationLogPath ?? '';
-  try {
-    await fn();
-  } finally {
-    process.env['PATH'] = savedPath;
-  }
-}
-
 export async function runOneProbeCycle(cycleIndex: number, scanningCron: ScanningCronIdentity, spawn?: SpawnOrchestrator): Promise<void> {
-  const clockAtCall = pinnedClock;
-  const deps = { scanningCron, ...(clockAtCall ? { now: () => clockAtCall } : {}), ...(spawn ? { spawn } : {}) };
-  await withBunxShadow(() => scanPauseQueue(PROBE_INTERVAL_CYCLES * cycleIndex, () => probeRateLimit(probeStub.exec), deps));
+  const deps = { scanningCron, ...(spawn ? { spawn } : {}) };
+  await scanPauseQueue(PROBE_INTERVAL_CYCLES * cycleIndex, () => probeRateLimit(probeStub.exec), deps);
   await replayGhCommentLog();
 }
-
-/** N successive cycle counts, each a multiple of PROBE_INTERVAL_CYCLES, so every scan probes. */
-export async function runProbeCycles(count: number, scanningCron: ScanningCronIdentity, spawn?: SpawnOrchestrator): Promise<void> {
-  for (let i = 1; i <= count; i++) {
-    await runOneProbeCycle(i, scanningCron, spawn);
-  }
-}
-
-let probeCallCountBeforeLastRun = 0;
-let probeCallCountAfterLastRun = 0;
-let probeCyclesRequestedLastRun = 0;
-
-/** feature-910's "the scanner did not run/ran once per probe cycle" Then-steps read this. */
-export function getScannerRunSummary(): { probeCallsBefore: number; probeCallsAfter: number; cyclesRequested: number } {
-  return {
-    probeCallsBefore: probeCallCountBeforeLastRun,
-    probeCallsAfter: probeCallCountAfterLastRun,
-    cyclesRequested: probeCyclesRequestedLastRun,
-  };
-}
-
-/**
- * Runs N probe cycles as `scanningCron` and updates the probe-call counters
- * `getScannerRunSummary` reads — the single entry point every scanner-running step (the
- * plain one below and feature-911's cron-qualified ones) must go through, so "did not run
- * the rate-limit probe" / "ran it once per probe cycle" observe the run regardless of which
- * step triggered it.
- */
-export async function runTrackedProbeCycles(count: number, scanningCron: ScanningCronIdentity, spawn?: SpawnOrchestrator): Promise<void> {
-  probeCallCountBeforeLastRun = probeStub.calls.length;
-  probeCyclesRequestedLastRun = count;
-  await runProbeCycles(count, scanningCron, spawn);
-  probeCallCountAfterLastRun = probeStub.calls.length;
-}
-
-When(/^the pause-queue scanner runs (\d+) probe cycles?$/, async function (countStr: string) {
-  // This shared step owns every entry the 902/907/910 rows seed — always run it as the
-  // acme/widgets cron, never an identity derived from the queue's own entries.
-  await runTrackedProbeCycles(Number(countStr), scanningCronFor('acme/widgets'));
-});
 
 Then('the pause queue still holds the workflow for issue {int}', function (issueNumber: number) {
   const current = currentEntry(issueNumber);
@@ -421,48 +285,6 @@ Then('the pause queue entry for issue {int} has not gained a probe failure', fun
   assert.ok(current, `Expected issue ${issueNumber} to still be queued`);
   assert.strictEqual(current!.probeFailures ?? 0, seeded.baselineProbeFailures);
 });
-
-Then('the pause queue entry for issue {int} records {int} probe failure(s)', function (issueNumber: number, expected: number) {
-  const current = currentEntry(issueNumber);
-  assert.ok(current, `Expected issue ${issueNumber} to still be queued`);
-  assert.strictEqual(current!.probeFailures ?? 0, expected);
-});
-
-Then('the pause queue entry for issue {int} still records the target repository {string}', function (issueNumber: number, targetRepo: string) {
-  const current = currentEntry(issueNumber);
-  assert.ok(current, `Expected issue ${issueNumber} to still be queued`);
-  const extraArgs = current.extraArgs ?? [];
-  const idx = extraArgs.indexOf('--target-repo');
-  assert.ok(
-    idx !== -1 && extraArgs[idx + 1] === targetRepo,
-    `Expected --target-repo ${targetRepo} among issue ${issueNumber}'s extraArgs, got: ${JSON.stringify(extraArgs)}`,
-  );
-});
-
-Given('the paused workflow for issue {int} was last probed at {string}', function (issueNumber: number, isoTimestamp: string) {
-  const seeded = requireSeeded(issueNumber);
-  updatePauseQueueEntry(seeded.entry.adwId, { lastProbeAt: isoTimestamp });
-});
-
-Then('the pause queue entry for issue {int} still records its last probe at {string}', function (issueNumber: number, isoTimestamp: string) {
-  const current = currentEntry(issueNumber);
-  assert.ok(current, `Expected issue ${issueNumber} to still be queued`);
-  assert.ok(current.lastProbeAt, `Expected issue ${issueNumber}'s entry to carry a lastProbeAt`);
-  assert.strictEqual(new Date(current.lastProbeAt).getTime(), new Date(isoTimestamp).getTime());
-});
-
-Then(
-  'the pause queue still holds a workflow for each of these issues, none of which has gained a probe failure:',
-  function (dataTable: DataTable) {
-    for (const row of dataTable.hashes()) {
-      const issueNumber = Number(row['issue']);
-      const seeded = requireSeeded(issueNumber);
-      const current = currentEntry(issueNumber);
-      assert.ok(current, `Expected issue ${issueNumber} to still be queued`);
-      assert.strictEqual(current!.probeFailures ?? 0, seeded.baselineProbeFailures, `Issue ${issueNumber} gained a probe failure`);
-    }
-  },
-);
 
 async function waitFor(predicate: () => boolean, timeoutMs: number, description: string): Promise<void> {
   const deadline = Date.now() + timeoutMs;

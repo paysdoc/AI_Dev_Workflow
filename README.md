@@ -1082,6 +1082,7 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   │   ├── cronLaunchLedger.test.ts
 │   │   ├── cronRepoResolver.test.ts
 │   │   ├── cronStageResolver.test.ts
+│   │   ├── decisionPassLock.test.ts
 │   │   ├── devServerJanitor.issueLock.test.ts
 │   │   ├── devServerJanitor.test.ts
 │   │   ├── deviceJanitor.decisions.test.ts
@@ -1092,6 +1093,7 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   │   ├── docsIndexSweepDecisions.test.ts
 │   │   ├── docsIndexSweepDefaults.test.ts
 │   │   ├── docsIndexSweepReportBranch.test.ts
+│   │   ├── issueClosedDecisionRouter.test.ts
 │   │   ├── issueClosedUnblockRouter.test.ts
 │   │   ├── issueOpenedRouter.test.ts
 │   │   ├── mergeDispatchGate.test.ts
@@ -1106,6 +1108,7 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   │   ├── perIssueSweepPersistBase.test.ts
 │   │   ├── perIssueSweepStepUsage.test.ts
 │   │   ├── perIssueSweepStepUsage.unusedSteps.test.ts
+│   │   ├── promotionDecisionPass.concurrency.test.ts  # A webhook run and a cron run of the promotion decision pass on the same repository file once
 │   │   ├── promotionDecisionPass.helpers.ts  # Shared fakes for the promotion decision pass tests
 │   │   ├── promotionDecisionPass.test.ts
 │   │   ├── promotionProposalDefaults.test.ts
@@ -1114,6 +1117,7 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   │   ├── promotionProposalIssues.equivalence.test.ts  # Seeded comparison of the listings with the base branch's copy
 │   │   ├── promotionProposalIssues.test.ts
 │   │   ├── promotionProposalPass.test.ts
+│   │   ├── regressionAuditDecisionPass.concurrency.test.ts  # A webhook run and a cron run of the audit decision pass on the same repository file once
 │   │   ├── regressionAuditDecisionPass.test.ts
 │   │   ├── regressionAuditIssues.test.ts
 │   │   ├── regressionAuditRun.test.ts
@@ -1131,7 +1135,7 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   │   ├── takeoverHandler.integration.test.ts  # Integration test for the abandoned takeover path
 │   │   ├── trigger_cron.overlappingTicks.test.ts  # Cadence gates when a tick starts while the previous one is still awaiting a slow step (#1168)
 │   │   ├── trigger_cron.test.ts
-│   │   ├── trigger_cron.overlappingTicks.test.ts  # A tick that starts while the previous one is still parked on a slow step: the per-tick cycle snapshot the cadence gates read
+│   │   ├── trigger_webhook.issueClosed.test.ts  # The issues.closed delivery starting the decision pass a closed audit's or proposal's label calls for
 │   │   ├── trigger_webhook.test.ts
 │   │   ├── triggerCronAwaitingMerge.test.ts
 │   │   ├── upgradeRedrive.test.ts
@@ -1169,9 +1173,11 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   ├── regressionAuditRunDefaults.ts  # The audit run's defaults on the launch boundary: audit listing, `chore/regression-audit` checkout, regression feature files, the agent per batch, filing, page comments and their read-back
 │   ├── sweepImportGraph.ts  # Pure relative-import graph: keeps removal candidates a surviving file still imports; maps tsc TS2307 output back to removed files
 │   ├── sweepRemovalGate.ts  # Post-removal gate in the sweep worktree: base checks, apply removals, re-run static checks, restore files reported missing, hard-fail (discard batch) otherwise
+│   ├── decisionPassLock.ts  # Per-repository, per-pass lock (pid + start time, under agents/decision_pass_locks/) so a webhook run and a cron run of a decision pass never both act
 │   ├── cronProcessGuard.ts  # Duplicate cron process prevention
 │   ├── cronRepoResolver.ts  # Cron repo identity resolution (testable, extracted from trigger_cron)
 │   ├── cronStageResolver.ts  # Cron stage resolution from top-level state file (testable)
+│   ├── issueClosedDecisionRouter.ts  # Routes an issues.closed delivery to the Promotion Proposal or Regression Suite audit decision pass its label calls for
 │   ├── issueClosedUnblockRouter.ts  # Pure selection + DI orchestration for issues.closed dependency-unblock; uses extractDependencies (prose-aware) instead of heading-only parseDependencies
 │   ├── issueDependencies.ts
 │   ├── issueEligibility.ts

@@ -1,18 +1,15 @@
 /**
  * Novel step definitions for feature-911.feature. Reuses the shared harness (probeStub,
  * the mock GitHub / gh-shadow infrastructure, the saved-and-restored queue file, the seeded-
- * entry map, the pinned clock, the decider world) — see feature-902.steps.ts and
- * feature-902-queue.steps.ts for the Before/After hooks this file's scenarios run under
- * (widened to `(@pause-queue-probe or @adw-907 or @adw-910 or @adw-911 or @pause-queue-reset-time or
- * @pause-queue-ownership or @rate-limit-detection) and not @adw-908 and not @adw-812`), and feature-910.steps.ts for
- * the decider world (widened to `@adw-910 or @adw-911 or @pause-queue-reset-time or
- * @pause-queue-ownership`). This file owns only what neither of those already provides: the
- * scanning-cron descriptor parser, the cron-qualified scanner/decider steps, the
- * remove-before-spawn seam, the crash-on-first-launch fixture, the held spawn lock, and the
- * real cron process (§4).
+ * entry map) — see feature-902.steps.ts and feature-902-queue.steps.ts for the Before/After
+ * hooks this file's scenarios run under (widened to `(@pause-queue-probe or @adw-907 or @adw-910
+ * or @adw-911 or @pause-queue-reset-time or @pause-queue-ownership or @rate-limit-detection) and
+ * not @adw-908 and not @adw-812`). This file owns only what those do not already provide: the
+ * scanning-cron descriptor parser, the cron-qualified scanner step, the remove-before-spawn
+ * seam, the held spawn lock, and the real cron process (§4).
  */
 
-import { Given, When, Then, Before, After } from '@cucumber/cucumber';
+import { Given, When, Before, After } from '@cucumber/cucumber';
 import assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -21,17 +18,11 @@ import { spawn as realSpawn, type ChildProcess } from 'child_process';
 import { Platform, type RepoIdentifier } from '@paysdoc/devplatform';
 
 import {
-  seedPausedWorkflow,
   getSeededEntry,
   scanningCronFor,
   runOneProbeCycle,
-  runTrackedProbeCycles,
   replayGhCommentLog,
 } from '../../regression/step_definitions/feature-902-queue.steps.ts';
-import {
-  setDeciderEntryForScanningCronTest,
-  consultDeciderWithScanningCron,
-} from '../../regression/step_definitions/feature-910.steps.ts';
 import {
   createRealCronWorld,
   spawnRealCron,
@@ -40,7 +31,7 @@ import {
   type RealCronWorld,
 } from './realCronProcess.ts';
 
-import { readPauseQueue, type PausedWorkflow } from '../../../adws/core/pauseQueue.ts';
+import { readPauseQueue } from '../../../adws/core/pauseQueue.ts';
 import type { RegressionWorld } from './world.ts';
 import { acquireIssueSpawnLock, releaseIssueSpawnLock } from '../../../adws/triggers/spawnGate.ts';
 import type { ScanningCronIdentity } from '../../../adws/triggers/pauseQueueDecider.ts';
@@ -84,19 +75,6 @@ interface HeldLock {
 
 const heldLocks = new Map<string, HeldLock>();
 
-async function waitForProcessExit(pid: number, timeoutMs: number): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      process.kill(pid, 0);
-    } catch {
-      return;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  throw new Error(`Timed out waiting for pid ${pid} to exit`);
-}
-
 const realCronWorld: RealCronWorld & { targetReposDir: string } = { ...createRealCronWorld(), targetReposDir: '' };
 let savedAuthGate: string | null = null;
 
@@ -134,75 +112,6 @@ After({ tags: '@adw-911 or @pause-queue-ownership' }, function () {
   savedAuthGate = null;
 });
 
-function makeOwnershipDeciderEntry(targetRepo: string | null, resetsAt: string | undefined, probeFailures: number): PausedWorkflow {
-  return {
-    adwId: 'decider-911-test-adw',
-    issueNumber: 9999,
-    orchestratorScript: 'adws/adwSdlc.tsx',
-    pausedAtPhase: 'build',
-    pauseReason: 'rate_limited',
-    pausedAt: '2026-09-22T11:57:00Z',
-    worktreePath: '/tmp/decider-911-test-worktree',
-    branchName: 'decider-911-test-branch',
-    probeFailures,
-    ...(targetRepo ? { extraArgs: ['--target-repo', targetRepo] } : {}),
-    ...(resetsAt ? { resetsAt } : {}),
-  };
-}
-
-Given(
-  /^a pause-queue entry recorded for the target repository "([^"]+)", with a reset time of "([^"]+)" and (\d+) probe failures?$/,
-  function (targetRepo: string, resetsAt: string, failures: string) {
-    setDeciderEntryForScanningCronTest(makeOwnershipDeciderEntry(targetRepo, resetsAt, Number(failures)));
-  },
-);
-
-Given(
-  /^a pause-queue entry recorded for the target repository "([^"]+)", with no reset time and (\d+) probe failures?$/,
-  function (targetRepo: string, failures: string) {
-    setDeciderEntryForScanningCronTest(makeOwnershipDeciderEntry(targetRepo, undefined, Number(failures)));
-  },
-);
-
-Given(
-  /^a pause-queue entry recorded for no target repository, with a reset time of "([^"]+)" and (\d+) probe failures?$/,
-  function (resetsAt: string, failures: string) {
-    setDeciderEntryForScanningCronTest(makeOwnershipDeciderEntry(null, resetsAt, Number(failures)));
-  },
-);
-
-Given(
-  /^a pause-queue entry recorded for no target repository, with no reset time and (\d+) probe failures?$/,
-  function (failures: string) {
-    setDeciderEntryForScanningCronTest(makeOwnershipDeciderEntry(null, undefined, Number(failures)));
-  },
-);
-
-When(/^the pause-queue decider is consulted at "([^"]+)" by (.+)$/, function (isoTimestamp: string, cronDescriptor: string) {
-  consultDeciderWithScanningCron(isoTimestamp, parseScanningCron(cronDescriptor));
-});
-
-Given('a workflow for issue {int} is paused in the rate-limit queue with no target repository', function (issueNumber: number) {
-  seedPausedWorkflow(issueNumber, null);
-});
-
-Given('the orchestrator of the paused workflow for issue {int} exits as soon as it starts on its first launch', function (issueNumber: number) {
-  const seeded = getSeededEntry(issueNumber);
-  assert.ok(seeded, `Expected issue ${issueNumber} to have a known pause-queue entry`);
-  const markerPath = path.join(seeded.worktreePath, 'launch-count.marker');
-  const source = [
-    "import { appendFileSync, existsSync, writeFileSync } from 'fs';",
-    `const markerPath = ${JSON.stringify(markerPath)};`,
-    `appendFileSync(${JSON.stringify(seeded.invocationLogPath)}, JSON.stringify({ argv: process.argv.slice(2), pid: process.pid }) + ${JSON.stringify('\n')});`,
-    'const isFirstLaunch = !existsSync(markerPath);',
-    'writeFileSync(markerPath, "launched");',
-    'if (isFirstLaunch) { process.exit(1); }',
-    "// Stays alive past the resume path's readiness window; the After hook kills it by script path.",
-    'setInterval(() => {}, 60_000);',
-  ].join('\n') + '\n';
-  fs.writeFileSync(seeded.scriptPath, source, 'utf-8');
-});
-
 Given('another live process holds the spawn lock for issue {int} in the repository {string}', function (this: RegressionWorld, issueNumber: number, repoFullName: string) {
   const [owner, repo] = repoFullName.split('/');
   const repoInfo: RepoIdentifier = { owner, repo, platform: Platform.GitHub };
@@ -213,20 +122,6 @@ Given('another live process holds the spawn lock for issue {int} in the reposito
   heldLocks.set(`${repoFullName}#${issueNumber}`, { proc, repoInfo, issueNumber });
   // Only feature-911's and feature-959's hooks release it otherwise, so under a @regression row the holder and its lock would outlive the scenario.
   this.cleanup.push(releaseHeldSpawnLocks);
-});
-
-When('the process holding the spawn lock for issue {int} in the repository {string} exits', async function (issueNumber: number, repoFullName: string) {
-  const key = `${repoFullName}#${issueNumber}`;
-  const held = heldLocks.get(key);
-  assert.ok(held, `Expected a held spawn lock for ${key}`);
-  assert.ok(held.proc.pid, 'Expected the held process to have a pid');
-  held.proc.kill('SIGKILL');
-  await waitForProcessExit(held.proc.pid, 10_000);
-  heldLocks.delete(key);
-});
-
-When(/^the pause-queue scanner of (.+) runs (\d+) probe cycles?$/, async function (cronDescriptor: string, countStr: string) {
-  await runTrackedProbeCycles(Number(countStr), parseScanningCron(cronDescriptor), spawnSeam);
 });
 
 When(
@@ -251,17 +146,6 @@ When(
     await firstCyclePromise;
   },
 );
-
-Then('the pause queue no longer held the workflow for issue {int} when its orchestrator was spawned', function (issueNumber: number) {
-  const seeded = getSeededEntry(issueNumber);
-  assert.ok(seeded, `Expected issue ${issueNumber} to have a known pause-queue entry`);
-  assert.ok(presentAtSpawn.has(seeded.entry.adwId), `Expected a recorded spawn-seam call for issue ${issueNumber}`);
-  assert.strictEqual(
-    presentAtSpawn.get(seeded.entry.adwId),
-    false,
-    `Expected the queue not to hold issue ${issueNumber} at the moment its orchestrator was spawned`,
-  );
-});
 
 Given('the rate-limit probe reports the limit has cleared', function () {
   // No-op: the real cron process spawned below always points CLAUDE_CODE_PATH at

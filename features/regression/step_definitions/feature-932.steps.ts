@@ -17,9 +17,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 import { world796, resetWorld, seededIssueNumbers } from '../../regression/step_definitions/feature-796.steps.ts';
-import type { IssueComment, RepoIdentifier } from '@paysdoc/devplatform';
+import type { RepoIdentifier } from '@paysdoc/devplatform';
 import type { LaunchBoundary } from '../../../adws/core/launchGitContext.ts';
-import { AgentStateManager } from '../../../adws/core/agentState.ts';
 import { AUTH_GATE_PATH } from '../../../adws/core/authGate.ts';
 import { AGENTS_STATE_DIR, LOGS_DIR } from '../../../adws/core/config.ts';
 import { clearClaudeCodePathCache } from '../../../adws/core/environment.ts';
@@ -31,13 +30,11 @@ import {
   installBunxShadow,
   installClaudeShadow,
   readIfExists,
-  requireBoundary,
   requireFixture,
   resetLocalState,
   restoreEnv,
   restoreFile,
   s,
-  staleTimestamp,
 } from '../../regression/step_definitions/feature-932-world.ts';
 
 Before({ tags: '@label-routing' }, function () {
@@ -103,40 +100,6 @@ After({ tags: '@label-routing' }, function () {
   resetWorld();
 });
 
-Given(
-  'issue {int} in the recording tracker carries the labels {string}, {string} and {string}',
-  function (issueNumber: number, first: string, second: string, third: string) {
-    requireFixture().issueLabels.set(issueNumber, [first, second, third]);
-  },
-);
-
-Given('issue {int} in the recording tracker is in state {string}', function (issueNumber: number, state: string) {
-  requireFixture().issueStates.set(issueNumber, state);
-});
-
 Given('the body of issue {int} in the recording tracker reads:', function (issueNumber: number, body: string) {
   requireFixture().issueBodies.set(issueNumber, body);
 });
-
-Given(
-  'issue {int} has an earlier ADW workflow under adw id {string} recorded at workflowStage {string} running {string}',
-  function (issueNumber: number, adwId: string, workflowStage: string, orchestratorScript: string) {
-    const fixture = requireFixture();
-    const { repoId } = requireBoundary();
-    const comment: IssueComment = {
-      id: `adw-id-comment-${adwId}`,
-      body: `**ADW ID:** \`${adwId}\``,
-      author: 'adw-bot[bot]',
-      createdAt: staleTimestamp(),
-    };
-    fixture.issueComments.set(issueNumber, [...(fixture.issueComments.get(issueNumber) ?? []), comment]);
-    s.usedAdwIds.add(adwId);
-    AgentStateManager.writeTopLevelState(adwId, {
-      adwId,
-      issueNumber,
-      workflowStage,
-      orchestratorScript,
-      repoIdentity: { owner: repoId.owner, repo: repoId.repo },
-    });
-  },
-);

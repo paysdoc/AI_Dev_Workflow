@@ -1,9 +1,7 @@
 /**
  * Drives `checkConformance` in-process against throwaway copies of the committed
- * fixtures (never the fixtures themselves) — the gate itself (run exactly as CI
- * runs it, through `bun run jsonl:check`) and single-field drift in those copies.
- * The fixture-updater/schema-probe/stub steps that share `copyState` with these
- * live in `feature-909-tooling.steps.ts`.
+ * fixtures (never the fixtures themselves), including single-field drift in those
+ * copies. The schema-probe/stub steps live in `feature-909-tooling.steps.ts`.
  *
  * NEVER SPAWNS THE REAL CLAUDE CLI — schema-probe scenarios in the sibling file
  * point `CLAUDE_CODE_PATH` at a throwaway script instead.
@@ -11,7 +9,6 @@
 
 import { Given, When, Then, After, type DataTable } from '@cucumber/cucumber';
 import assert from 'assert';
-import { execFileSync } from 'child_process';
 import {
   mkdtempSync, readFileSync, writeFileSync, copyFileSync, rmSync,
 } from 'fs';
@@ -19,22 +16,18 @@ import { join, resolve, basename } from 'path';
 import { tmpdir } from 'os';
 
 import { checkConformance, DEFAULT_SCHEMA_PATH } from '../../../adws/jsonl/conformanceCheck.ts';
-import type { ConformanceResult, UpdateResult } from '../../../adws/jsonl/types.ts';
+import type { ConformanceResult } from '../../../adws/jsonl/types.ts';
 
 const REPO_ROOT = process.cwd();
 const COMMITTED_SCHEMA_PATH = DEFAULT_SCHEMA_PATH;
 const RATE_LIMITED_FIXTURE_PATH = resolve(REPO_ROOT, 'adws/jsonl/fixtures/session-rate-limited.jsonl');
 const ERROR_RESULT_FIXTURE_PATH = resolve(REPO_ROOT, 'adws/jsonl/fixtures/result-error.jsonl');
 
-const gate: { exitCode: number; stdout: string } = { exitCode: -1, stdout: '' };
-
 export const copyState: {
   dir: string | null;
   file: string | null;
   results: ConformanceResult[] | null;
-  updateResults: UpdateResult[] | null;
-  originalValue: unknown;
-} = { dir: null, file: null, results: null, updateResults: null, originalValue: undefined };
+} = { dir: null, file: null, results: null };
 
 After({ tags: '@envelope-conformance' }, function () {
   if (copyState.dir) {
@@ -43,8 +36,6 @@ After({ tags: '@envelope-conformance' }, function () {
   copyState.dir = null;
   copyState.file = null;
   copyState.results = null;
-  copyState.updateResults = null;
-  copyState.originalValue = undefined;
 });
 
 function copyFixtureToTempDir(sourcePath: string): { dir: string; filePath: string } {
@@ -81,26 +72,6 @@ function extraFieldsForMessage(results: ConformanceResult[], message: string): s
   return results.flatMap(r => r.extraFields).filter(entry => entry.includes(`(${message}`));
 }
 
-When('the envelope conformance gate is run through its package script entry point', function () {
-  try {
-    const stdout = execFileSync('bun', ['run', 'jsonl:check'], { cwd: REPO_ROOT, encoding: 'utf-8' });
-    gate.exitCode = 0;
-    gate.stdout = stdout;
-  } catch (err) {
-    const e = err as { status?: number | null; stdout?: string };
-    gate.exitCode = e.status ?? 1;
-    gate.stdout = e.stdout ?? '';
-  }
-});
-
-Then('the envelope conformance gate exits 0', function () {
-  assert.strictEqual(gate.exitCode, 0, `Expected exit 0. Got stdout:\n${gate.stdout}`);
-});
-
-Then('the envelope conformance gate reports no failing fixture', function () {
-  assert.ok(!gate.stdout.includes('✗'), `Expected no failing fixture marker. Got:\n${gate.stdout}`);
-});
-
 Given('a copy of the committed JSONL fixture captured from a real rate limit', function () {
   const { dir, filePath } = copyFixtureToTempDir(RATE_LIMITED_FIXTURE_PATH);
   copyState.dir = dir;
@@ -111,8 +82,6 @@ Given('a copy of the committed JSONL error-result fixture', function () {
   const { dir, filePath } = copyFixtureToTempDir(ERROR_RESULT_FIXTURE_PATH);
   copyState.dir = dir;
   copyState.file = filePath;
-  const [msg] = readFixtureLines(filePath);
-  copyState.originalValue = msg?.['result'];
 });
 
 Given('in that copy the {string} message no longer carries the field {string}', function (message: string, field: string) {

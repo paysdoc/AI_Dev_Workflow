@@ -1,16 +1,14 @@
 /**
  * The phrases of feature-1105.feature that no other file defines: the Givens that seed a workflow whose orchestrator
- * holds the issue's spawn lock, or that has used resume attempts, the Given and When that keep the orchestrators the
- * cron launches alive and end them, the When that runs the orchestrator the cron launched, and the Thens that read what
- * an orchestrator that lost the lock left. The `@regression` and `@regression and (@subprocess or @webhook)` hooks give
- * the subprocess scenarios the mock infrastructure and the subprocess harness, the cron scenarios run under the
- * `@dead-orchestrator-takeover` hooks, and the type-check scenario needs neither. The hook here, keyed on the feature's
- * own `@spawn-lock-loser`, only resets this file's state.
+ * holds the issue's spawn lock, or that has used resume attempts, the When that runs the orchestrator the cron
+ * launched, and the Thens that read what an orchestrator that lost the lock left. The `@regression` and
+ * `@regression and (@subprocess or @webhook)` hooks give the subprocess scenarios the mock infrastructure and the
+ * subprocess harness. The hook here, keyed on the feature's own `@spawn-lock-loser`, only resets this file's state.
  */
 
 import { After, Given, Then, When } from '@cucumber/cucumber';
 import assert from 'assert';
-import { chmodSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'fs';
+import { existsSync, readFileSync, statSync } from 'fs';
 import { join } from 'path';
 
 import { AgentStateManager } from '../../../adws/core/agentState.ts';
@@ -21,14 +19,10 @@ import { describeLaunches, recordedLaunches } from '../../regression/support/lau
 import { SURFACE_REPO } from '../../regression/support/mockForgeProviders.ts';
 import { claimAdwId, claimIssue, ensureTargetWorkspace, requireHarness } from '../../regression/support/subprocessHarness.ts';
 import { findRealBunx, runThroughHarness } from '../../regression/support/subprocessRun.ts';
-import { LAUNCH_WAIT_MS, bunxBinDir, s as world932, waitFor } from '../../regression/step_definitions/feature-932-world.ts';
 import type { RegressionWorld } from '../../regression/step_definitions/world.ts';
 
 const OWN_SCENARIOS = '@spawn-lock-loser';
 const LAUNCHED_ORCHESTRATOR_TIMEOUT_MS = 120_000;
-/** Long enough for any scenario, short enough that a stand-in the cleanup missed ends on its own. */
-const STAND_IN_LIFETIME_SECONDS = 300;
-const LAUNCH_RECORD = /^launch-(\d+)\.args$/;
 
 /** What a file is, as far as a write to it can tell: a write that changes nothing still moves the modification time. */
 interface FileSnapshot {
@@ -58,47 +52,6 @@ function lockHolder(issueNumber: number): { pid: number; pidStartedAt: string } 
   const holder = readSpawnLockRecord(SURFACE_REPO, issueNumber);
   assert.ok(holder, `Expected another live process to hold the spawn lock for issue ${issueNumber} in ${SURFACE_REPO.owner}/${SURFACE_REPO.repo}`);
   return holder;
-}
-
-/** The `bunx` shadow named each record after its own pid. */
-function launchRecords(): { pid: number; file: string }[] {
-  return readdirSync(world932.dir).flatMap((name) => {
-    const match = LAUNCH_RECORD.exec(name);
-    return match ? [{ pid: Number(match[1]), file: join(world932.dir, name) }] : [];
-  });
-}
-
-/** A launch is `tsx <script> <issue> <adwId> …`. */
-function launchedIssue(file: string): string | undefined {
-  return readFileSync(file, 'utf-8').split('\0')[2];
-}
-
-function standInsFor(issueNumber: number): number[] {
-  return launchRecords()
-    .filter(({ pid, file }) => !endedStandIns.has(pid) && launchedIssue(file) === String(issueNumber))
-    .map(({ pid }) => pid);
-}
-
-function isRunning(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function endStandIn(pid: number): void {
-  endedStandIns.add(pid);
-  process.kill(pid, 'SIGKILL');
-}
-
-function endLiveStandIns(): void {
-  if (!existsSync(world932.dir)) return;
-  launchRecords()
-    .map(({ pid }) => pid)
-    .filter((pid) => !endedStandIns.has(pid) && isRunning(pid))
-    .forEach(endStandIn);
 }
 
 Given(
@@ -151,27 +104,6 @@ When(
     );
   },
 );
-
-Given('every orchestrator the cron launches stays alive, still starting up, without recording anything', function (this: RegressionWorld) {
-  const shadow = join(bunxBinDir(), 'bunx');
-  writeFileSync(shadow, [
-    '#!/bin/sh',
-    `printf '%s\\0' "$@" > '${world932.dir}/launch-'$$'.args'`,
-    `exec sleep ${STAND_IN_LIFETIME_SECONDS}`,
-    '',
-  ].join('\n'));
-  chmodSync(shadow, 0o755);
-  // Only from here on does a launch record name a live stand-in. The @regression After hook runs this list before
-  // the @dead-orchestrator-takeover After hook removes the launch records, which hold the only copy of the pids.
-  this.cleanup.push(endLiveStandIns);
-});
-
-When('the orchestrator the cron launched for issue {int} exits, having recorded nothing', async function (issueNumber: number) {
-  await waitFor(() => standInsFor(issueNumber).length > 0, LAUNCH_WAIT_MS, `an orchestrator launched for issue ${issueNumber} to be alive`);
-  const standIns = standInsFor(issueNumber);
-  standIns.forEach(endStandIn);
-  await waitFor(() => standIns.every((pid) => !isRunning(pid)), LAUNCH_WAIT_MS, `the orchestrator launched for issue ${issueNumber} to have exited`);
-});
 
 Then(
   'the execution log of the {string} for adwId {string} records that the spawn lock for issue {int} is held by the pid of the process holding it, exiting without running a phase',
