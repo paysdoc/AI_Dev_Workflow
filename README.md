@@ -1438,7 +1438,6 @@ features/               # BDD feature files (Gherkin .feature)
 │   ├── upgrade/        # Regression scenario covering the framework self-upgrade path (#729)
 │   ├── webhook/        # Regression scenarios covering the webhook launching a cron for every accepted event that names a repository
 │   └── vocabulary.md   # Canonical BDD phrase registry with rot-detection rubric for @regression authoring
-├── step_definitions/   # Top-level step definitions (repo-identity persistence scenario)
 └── support/            # Top-level Cucumber support (tsx registration; cucumberChildRun.ts, the shared runner for nested cucumber-js child runs)
 docs/                   # Durable design records
 ├── adr/                # Architecture Decision Records, one per design decision (index: docs/adr/README.md)

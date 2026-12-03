@@ -28,7 +28,7 @@ const DAY_MS = 86_400_000;
 /** Keeps the seeded pull request's number clear of the issue numbers the scenarios name. */
 const PULL_REQUEST_OFFSET = 1_000_000;
 const OUTPUT_TAIL_LINES = 40;
-const POLL_LINE = /POLL: [^\n]*\n/;
+export const POLL_LINE = /POLL: [^\n]*\n/;
 const POLL_CANDIDATES = /POLL: \d+ open, (\d+) candidate\(s\)/;
 const TICK_FAILED = 'checkAndTrigger: tick failed';
 const SWEEP_BRANCH = 'chore/scenario-sweep';
@@ -44,10 +44,19 @@ const CADENCES = [
   'PROMOTION_PROPOSAL_INTERVAL_CYCLES',
   'PROMOTION_DECISION_INTERVAL_CYCLES',
 ] as const;
-const DUE_ON_FIRST_TICK = '1';
 const OUT_OF_REACH = '1000000';
 
 export type CronCadence = (typeof CADENCES)[number];
+
+export interface CronRun {
+  /** The cycles from one run of a due pass to the next. */
+  readonly dueEvery: number;
+  /** The output from where the tick whose poll ends the run can be told apart from the others; empty until then. */
+  readonly endingTick: (output: string) => string;
+}
+
+/** The passes run inside the cron's first tick, before its poll, so the run is stopped at that poll as the cron probe's is. */
+const FIRST_TICK: CronRun = { dueEvery: 1, endingTick: (output) => output };
 
 const cronOutputs = new WeakMap<RegressionWorld, string[]>();
 
@@ -75,8 +84,8 @@ async function settleAfterPoll(recorder: LaunchRecorder, output: string): Promis
   await settleLaunches(recorder);
 }
 
-function cadenceEnv(due: readonly CronCadence[]): Record<string, string> {
-  return Object.fromEntries(CADENCES.map((cadence) => [cadence, due.includes(cadence) ? DUE_ON_FIRST_TICK : OUT_OF_REACH]));
+function cadenceEnv(due: readonly CronCadence[], dueEvery: number): Record<string, string> {
+  return Object.fromEntries(CADENCES.map((cadence) => [cadence, due.includes(cadence) ? String(dueEvery) : OUT_OF_REACH]));
 }
 
 /** The output of every cron run of the scenario, in the order they ran. */
@@ -90,8 +99,8 @@ export function runCronWithSweepDue(world: RegressionWorld): Promise<string> {
   return runCronWithDue(world, ['PER_ISSUE_SCENARIO_SWEEP_INTERVAL_CYCLES']);
 }
 
-/** The passes run inside the cron's first tick, before its poll, so the run is stopped at the poll as the cron probe's is. */
-export async function runCronWithDue(world: RegressionWorld, due: readonly CronCadence[]): Promise<string> {
+/** Runs the cron until the tick `run` waits for has polled: by default its first tick, with the passes in `due` due on it. */
+export async function runCronWithDue(world: RegressionWorld, due: readonly CronCadence[], run: CronRun = FIRST_TICK): Promise<string> {
   const { recorder } = requireHarness(world);
   assert.ok(world.mockContext, 'mockContext must be initialised in a Before hook');
   assertNoPausedAuthWorkflows();
@@ -105,13 +114,13 @@ export async function runCronWithDue(world: RegressionWorld, due: readonly CronC
       args: ['tsx', realScriptPath('adws/triggers/trigger_cron.ts'), '--target-repo', `${SURFACE_REPO.owner}/${SURFACE_REPO.repo}`, '--clone-url', targetCloneUrl(SURFACE_REPO.owner, SURFACE_REPO.repo)],
       timeoutMs: CRON_TIMEOUT_MS,
       label: 'The cron',
-      env: { ...cadenceEnv(due), ADW_GH_LAND_PATH: workspace, GH_HOST: server.replace(/^https?:\/\//, ''), GITHUB_API_URL: server },
-      stopWhen: (text) => POLL_LINE.test(text) || text.includes(TICK_FAILED),
-      beforeStop: (text) => settleAfterPoll(recorder, text),
+      env: { ...cadenceEnv(due, run.dueEvery), ADW_GH_LAND_PATH: workspace, GH_HOST: server.replace(/^https?:\/\//, ''), GITHUB_API_URL: server },
+      stopWhen: (text) => POLL_LINE.test(run.endingTick(text)) || text.includes(TICK_FAILED),
+      beforeStop: (text) => settleAfterPoll(recorder, run.endingTick(text)),
     },
     { recordsExitCode: false },
   );
-  assert.ok(POLL_LINE.test(output), `The cron's first tick failed before it polled. Last output:\n${outputTail(output)}`);
+  assert.ok(POLL_LINE.test(run.endingTick(output)), `The cron's run ended before the tick it waits for had polled. Last output:\n${outputTail(output)}`);
   cronOutputsOf(world).push(output);
   return output;
 }
