@@ -2,9 +2,9 @@
 
 ## Overview
 
-Promotion moves a Per-Issue Scenario from `features/per-issue/` into the Regression Suite under `features/regression/`. Under ADR-0068 it is a deliberate human decision. The scenario agent may nominate a scenario (`@nominated`). Once a week, ADW gathers each repository's open Nominations into one Promotion Proposal issue, with an agent-written analysis per candidate, and the owner decides by ticking checkboxes and closing it. A daily decision pass then acts on that decision: it files one unattended `adw:chore` implementation issue for the approved candidates and declines the rest, which the Per-Issue Sweep later removes. Nothing in ADW scores scenarios.
+Promotion moves a Per-Issue Scenario from `features/per-issue/` into the Regression Suite under `features/regression/`. Under ADR-0068 it is a deliberate human decision. The scenario agent may nominate a scenario (`@nominated`). Once a week, ADW gathers each repository's open Nominations into one Promotion Proposal issue, with an agent-written analysis per candidate, and the owner decides by ticking checkboxes and closing it. A decision pass then acts on that decision, started by the webhook as soon as the owner closes the proposal, with the cron's daily pass as the safety net: it files one unattended `adw:chore` implementation issue for the approved candidates and declines the rest, which the Per-Issue Sweep later removes. Nothing in ADW scores scenarios.
 
-The same proposal mechanism decides the one-off Regression Suite audit. The owner starts `adws/adwRegressionAudit.tsx` by hand for one repository. An agent classifies every regression scenario as driving a Real Boundary or running in-process, names its covering unit test and recommends keep or remove. ADW files the result as one `adw:none` audit issue with "keep" boxes ticked in advance. Once the owner closes it as completed, the daily audit decision pass files one `adw:chore` removal issue for the unticked scenarios. An audit never expires.
+The same proposal mechanism decides the one-off Regression Suite audit. The owner starts `adws/adwRegressionAudit.tsx` by hand for one repository. An agent classifies every regression scenario as driving a Real Boundary or running in-process, names its covering unit test and recommends keep or remove. ADW files the result as one `adw:none` audit issue with "keep" boxes ticked in advance. Once the owner closes it as completed, the audit decision pass (started by the webhook on the close, with the cron's daily pass as the safety net) files one `adw:chore` removal issue for the unticked scenarios. An audit never expires.
 
 The module covers:
 
@@ -13,7 +13,7 @@ The module covers:
 - the weekly cron pass that files the proposal;
 - the pure promotion decider with its audit rules, and the decision record;
 - the implementation issue and the Nomination decline;
-- the daily promotion and audit decision passes;
+- the promotion and audit decision passes, their per-repository lock, and their start from the `issues.closed` webhook;
 - the Regression Suite audit: the inventory and issue, the removal issue, the command and its agent;
 - the analysis agent with its `/promote_regression_vocabulary` command and `promote-regression-vocabulary` skill;
 - the Per-Issue Sweep's exemption for candidates of undecided proposals and open implementation issues;
@@ -121,7 +121,8 @@ The module covers:
 - The decline lands as one commit through `persistCommitViaPr` (an immediately merged sweep PR, `nominationDeclineSpec`). `persistDeclines` returns `landed`, `nothing_to_change` (no edits, e.g. already declined or swept) or `failed`. Only `failed` fails the proposal.
 - `fileImplementationIssue` creates the issue and applies its labels in order. On a label failure it closes the issue with a comment and throws, so the next pass files a new one.
 - `recordDecision` posts the comment and returns true only once `fetchComments` shows a decision marker, because `commentOnIssue` swallows its own errors.
-- Outcomes: `skipped` (`listing_failed`, `nothing_to_decide`) or `acted` with one `approved`, `declined`, `closed_again` or `failed` per proposal. A failed proposal gets no record, so the next pass acts on it again.
+- The whole run, including the decline checkout, holds the repository's promotion decision lock (`lockPass` / `unlockPass`, see below). A run that cannot take it returns `skipped` (`pass_in_flight`), logged at `warn`.
+- Outcomes: `skipped` (`listing_failed`, `nothing_to_decide`, `pass_in_flight`) or `acted` with one `approved`, `declined`, `closed_again` or `failed` per proposal. A failed proposal gets no record, so the next pass acts on it again.
 - `runPromotionDecisionTick(cycleCount, pass?)` in `trigger_cron.ts` gates on `cycleCount % PROMOTION_DECISION_INTERVAL_CYCLES === 0`, skips with a log line when no launch boundary exists, and logs and swallows any throw. It runs **after** the Per-Issue Sweep in each tick.
 
 **Forge listings (`adws/triggers/promotionProposalIssues.ts`, `regressionAuditIssues.ts`)**
@@ -197,11 +198,25 @@ The module covers:
   - **remove**: reuses the issue `auditRemovalIssueFor` finds, or files one with `fileLabelledIssue`. It then records `buildAuditDecisionComment({ kind: 'removal_filed', … })`.
   - **unchanged**: records the comment and files nothing.
 - `recordDecision` posts the comment and returns true only once a decision marker is read back.
+- The whole run holds the repository's audit decision lock (`lockPass` / `unlockPass`). A run that cannot take it returns `skipped` (`pass_in_flight`), logged at `warn`; a `lockPass` that throws counts as not taken.
 - Outcomes:
-  - `skipped` (`listing_failed`, `nothing_to_decide`);
+  - `skipped` (`listing_failed`, `nothing_to_decide`, `pass_in_flight`);
   - `acted` with one `removal_filed`, `unchanged` or `failed` outcome per audit.
 - A failed audit gets no record, so the next pass retries it.
 - `runRegressionAuditDecisionTick(cycleCount, pass?)` in `trigger_cron.ts` gates on `PROMOTION_DECISION_INTERVAL_CYCLES` and runs right after `runPromotionDecisionTick`. It skips with a log line when no launch boundary exists, and logs and swallows any throw.
+
+**Decision pass lock (`adws/triggers/decisionPassLock.ts`)**
+
+- The webhook and the cron are separate processes, so two runs of one pass could both list a decided issue before either records its decision, both miss the marker lookup, and both file. The lock allows one run per repository and per pass at a time; a run that waited lists the issues only after the earlier run's decision records exist.
+- `acquireDecisionPassLock(repoId, kind, { wait?, stateDir?, ownPid? })` exclusively creates (`wx`) `agents/decision_pass_locks/<owner>_<repo>_<kind>.json` with the holder's pid and process start time, following `spawnGate.ts`. It refuses while the holder is live (`isProcessLive`), including when the holder is this very process, and takes over a lock whose holder is dead or whose file cannot be read.
+- It waits instead of skipping: `DECISION_PASS_LOCK_WAIT` is 60 attempts 2 s apart (a `LockWait`, injectable `sleep`), longer than a promotion run takes to land its decline PR. It resolves `false` after the last refused attempt or on any error, and never throws. `releaseDecisionPassLock(repoId, kind)` removes the file and never throws.
+- `DecisionPassKind` is `Promotion` (`promotion-decision`) or `RegressionAudit` (`regression-audit-decision`). The pass defaults bind `lockPass` / `unlockPass` to `boundary.repoId`, so `trigger_cron.ts` gets the guard without any change.
+
+**Webhook start on close (`adws/triggers/issueClosedDecisionRouter.ts`)**
+
+- `decisionPassesOnClose(labelNames)` maps the closed issue's labels to passes by exact name: `regression-audit` to the audit pass, `promotion-proposal` to the promotion pass. Closing an issue a pass filed (`regression-audit-removal`, `regression-promotion`) starts nothing.
+- `startDecisionPassesOnClose({ issueNumber, labelNames, boundary, onFailure }, runners?)` starts each matching pass fire-and-forget (`DECISION_PASS_RUNNERS` by default), logs when it starts and finishes, and sends a rejection or a throw at start to `onFailure`. It returns the passes it started.
+- The `issues.closed` branch of `trigger_webhook.ts` calls it, next to `handleIssueClosedEvent`, only when there is an `eventBoundary`, with `onFailure` reporting through `reportWebhookEventFailure`. With no repository on the event no pass runs, and there is no self-host fallback.
 
 **Analysis agent, command and skill**
 
@@ -255,6 +270,7 @@ The module covers:
 - None of the four promotion and audit labels is in `ADW_CLASSIFICATION_LABELS`, so none routes an issue to a workflow. None is in `ADW_LABEL_DEFINITIONS`, so start-up label provisioning does not create them.
 - An audit is never expired, closed or commented on while open. Only a close as completed removes, and only the scenarios unticked at that moment. A close as not planned, an unread close reason or silence changes nothing.
 - Each audit is acted on once, also across cron restarts, through the same `adw-proposal-decision` record. The removal filing is idempotent through its marker line lookup.
+- At most one run of each decision pass acts on a repository at a time, across the webhook and the cron processes, so concurrent closes and cadence passes file one implementation or removal issue per decision. A run that cannot take the lock acts on nothing.
 - The audit command never commits or pushes from its checkout. It files at most one audit while none is open, and it files nothing when any regression feature file fails to parse.
 - An audit scenario's key lives only in its `adw-audit-scenario` marker. Agent text is sanitised exactly as for a proposal, so it cannot forge an entry, a page or a decision marker. No comment except ADW's own earliest page comments can add or keep a scenario.
 
@@ -269,10 +285,13 @@ The module covers:
 
 ## Gotchas
 
-- Only the cron's own launch repository is served per tick, as with the other sweep ticks.
+- Only the cron's own launch repository is served per tick, as with the other sweep ticks. The webhook serves the repository of each `issues.closed` delivery.
+- The webhook runs the whole pass, not just the closed issue: it acts on every decided proposal or audit of that repository still without a record.
+- A webhook pass started by ADW's own close of an expired proposal does nothing, because the proposal is already recorded and closed.
+- A lock whose holder was killed stays on disk until the next run finds the holder dead and takes it over. A run that waits out the whole `DECISION_PASS_LOCK_WAIT` skips, and the cron's next cadence pass is the safety net.
 - A Nomination that has been in any proposal is never offered again, whatever the decision.
 - Ticks made after the close do not count, and reopening a decided proposal does nothing: its record stops any further action. Reopening one ADW expired makes the next pass close it again.
-- The decision pass runs after the Per-Issue Sweep in the same tick, so that tick's sweep still keeps the candidates of a proposal decided in it, and by the next sweep the forge's search lists the new implementation issue that keeps the approved scenarios.
+- The cron's decision pass runs after the Per-Issue Sweep in the same tick, so that tick's sweep still keeps the candidates of a proposal decided in it, and by the next sweep the forge's search lists the new implementation issue that keeps the approved scenarios.
 - An approved scenario no longer on the default branch is reported as missing in the record and not promoted; when none is present, no implementation issue is filed.
 - The forge port exposes no close reason, so it is read through the issue search's `reason:` qualifiers. The `gh` test shadow (`test/mocks/ghShadow*.ts`) models `stateReason` and that qualifier.
 - If the analysis fails, returns an invalid answer after retries, or omits a candidate, no proposal is filed that cycle, and the pass retries on the next cadence cycle.
