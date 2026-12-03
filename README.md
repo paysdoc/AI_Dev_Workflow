@@ -54,7 +54,7 @@ These are the load-bearing choices. Each one was validated by an incident or a r
 
 **Stateless auto-merge gate.** The rule is `gate_open = (no hitl on issue) OR (PR is approved)`, re-evaluated on every cron tick rather than cached from workflow start. Human gating becomes a real-time decision: add `hitl` before the PR opens to defer merge, remove it later to re-enable. Any cached state was a source of "why didn't it merge?" support load; the stateless rule is trivially auditable.
 
-**BDD scenarios as the plan/implementation contract.** Scenarios are not just tests — they are the validation surface that catches plan-implementation drift. `alignmentAgent` reconciles the plan with the issue's scenarios in a single pass, with the issue body as the arbiter, and records what it cannot reconcile as warnings instead of halting; `validationAgent` and `resolutionAgent` (Plan Validation) are no longer run by any orchestrator. Per-issue scenarios (run only by their own workflow's test phase, by `@adw-{N}` tag) were split from regression scenarios (the standing suite) because mixing them caused the runner to fail on draft scenarios and produced ambiguous "is this regression?" decisions.
+**BDD scenarios as the plan/implementation contract.** Scenarios are not just tests — they are the validation surface that catches plan-implementation drift. `alignmentAgent` reconciles the plan with the issue's scenarios in a single pass, with the issue body as the arbiter, and records what it cannot reconcile as warnings instead of halting. Per-issue scenarios (run only by their own workflow's test phase, by `@adw-{N}` tag) were split from regression scenarios (the standing suite) because mixing them caused the runner to fail on draft scenarios and produced ambiguous "is this regression?" decisions.
 
 **LLM diff gate for chores.** Chores skip review and document by default but only auto-merge if Haiku classifies the diff as `safe`. `regression_possible` falls through to the full review path; classifier failure defaults to `regression_possible` (fail-safe). Chore volume is high and full review on every CSS tweak is wasteful, but unguarded auto-merge once produced a regression that triggered this design.
 
@@ -433,12 +433,10 @@ Docker execution is entirely optional — the test suite runs identically on the
 │   ├── resolve_conflict.md
 │   ├── resolve_failed_scenario.md
 │   ├── resolve_failed_test.md
-│   ├── resolve_plan_scenarios.md
 │   ├── review.md
 │   ├── scenario_writer.md
 │   ├── test.md
 │   ├── tools.md
-│   ├── validate_plan_scenarios.md
 │   └── validate_scenario_fidelity.md
 ├── hooks/              # Claude Code hooks
 │   ├── notification.ts
@@ -594,14 +592,13 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   ├── prAgent.ts
 │   ├── proposalAnalysisAgent.ts  # Promotion Proposal analysis over /promote_regression_vocabulary: why each candidate qualifies, how it fits the Regression Suite and its overlaps, validated as one analysis per candidate
 │   ├── regressionAuditAgent.ts  # Regression Suite audit of one batch over /audit_regression_suite: boundary or in-process, covering unit test and keep/remove with a reason, validated as one audit per scenario
-│   ├── resolutionAgent.ts  # Plan-scenario mismatch resolution
 │   ├── reviewAgent.ts
 │   ├── reviewPromptArgs.ts  # ReviewIssueKind and ReviewPromptContext — the typed arguments the review prompt receives (guidance section, issue kind, scenario image paths)
 │   ├── scenarioAgent.ts  # BDD scenario planner agent
 │   ├── scenarioFidelityAgent.ts  # Compares frozen scenarios against issue body after resolve
 │   ├── testAgent.ts
 │   ├── testRetry.ts
-│   └── validationAgent.ts  # Plan-scenario validation
+│   └── validationAgent.ts  # findScenarioFiles (@adw-{N} feature discovery) and the ValidationResult shape the scenario fidelity agent returns
 ├── core/               # Configuration and utilities
 │   ├── __tests__/      # Vitest unit tests
 │   │   ├── fixtures/
@@ -938,7 +935,6 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   │   ├── planPhase.test.ts
 │   │   ├── planPhaseCommit.test.ts
 │   │   ├── planPhaseResume.test.ts  # executePlanPhase on resume: parks on a lost plan without running the planner
-│   │   ├── planValidationPhase.test.ts  # executePlanValidationPhase with a missing plan: parks on resume, throws on a fresh run
 │   │   ├── postMergeScenarioRerun.helpers.ts  # Shared harness for the post-merge scenario re-run tests
 │   │   ├── postMergeScenarioRerun.phase.test.ts
 │   │   ├── postMergeScenarioRerun.test.ts
@@ -1017,7 +1013,6 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   ├── orchestratorLock.ts  # Orchestrator-lifetime spawn lock (acquire/release wrapper); claimIssueSpawnLock takes it before init writes any state and counts a phase_timeout resume
 │   ├── phaseCommentHelpers.ts  # Shared phase comment utilities
 │   ├── planPhase.ts
-│   ├── planValidationPhase.ts  # Plan-scenario validation phase
 │   ├── postMergeScenarioRerun.ts  # rerunScenariosOnMergedBranch — adwMerge's re-run of `@regression` and `@adw-{issue}` on the branch merged with the base branch: reads `.adw/` from the merged worktree, installs, allocates a port and runs the scenario test phase with a narrow config (ScenarioTestPhaseConfig); never throws, any failure of its own is a red verdict
 │   ├── preExistingRegressionGate.ts  # Regression gate of the scenario fix loop: re-runs each failing @regression scenario on the base branch and parks the workflow when one fails there too; a waived baseline lets every failure through; for a profile with platforms it re-runs them on an emulator and a simulator created for the re-run and removed after it, and parks `device_boot_failed` when a device does not boot (createPreExistingRegressionGate)
 │   ├── progressGate.ts  # Pure build gate: complete on a reported BUILD_COMPLETE, aborts on no_progress (same tree hash) or backstop exhaustion
@@ -1113,13 +1108,17 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   │   │   └── promotionProposalIssues.legacy.ts  # The base branch's promotionProposalIssues.ts, compared with the label-parameterised listings
 │   │   ├── promotionProposalIssues.equivalence.test.ts  # Seeded comparison of the listings with the base branch's copy
 │   │   ├── promotionProposalIssues.test.ts
+│   │   ├── promotionDecisionPass.concurrency.test.ts  # A webhook run and a cron run of the promotion decision pass act on a proposal once
 │   │   ├── promotionProposalPass.test.ts
 │   │   ├── regressionAuditDecisionPass.test.ts
+│   │   ├── regressionAuditDecisionPass.concurrency.test.ts  # A webhook run and a cron run of the audit decision pass file one removal issue between them
 │   │   ├── regressionAuditIssues.test.ts
 │   │   ├── regressionAuditRun.test.ts
 │   │   ├── regressionAuditRunDefaults.test.ts
 │   │   ├── sweepImportGraph.test.ts
 │   │   ├── sweepRemovalGate.test.ts
+│   │   ├── decisionPassLock.test.ts
+│   │   ├── issueClosedDecisionRouter.test.ts
 │   │   ├── rateLimitProbe.test.ts
 │   │   ├── regionOverlap.test.ts
 │   │   ├── regionOverlapSignals.test.ts
@@ -1131,8 +1130,8 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   │   ├── takeoverHandler.integration.test.ts  # Integration test for the abandoned takeover path
 │   │   ├── trigger_cron.overlappingTicks.test.ts  # Cadence gates when a tick starts while the previous one is still awaiting a slow step (#1168)
 │   │   ├── trigger_cron.test.ts
-│   │   ├── trigger_cron.overlappingTicks.test.ts  # A tick that starts while the previous one is still parked on a slow step: the per-tick cycle snapshot the cadence gates read
 │   │   ├── trigger_webhook.test.ts
+│   │   ├── trigger_webhook.issueClosed.test.ts  # issues.closed delivery starts the decision pass its label calls for
 │   │   ├── triggerCronAwaitingMerge.test.ts
 │   │   ├── upgradeRedrive.test.ts
 │   │   ├── webhookEventBoundary.test.ts
@@ -1172,6 +1171,8 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   ├── cronProcessGuard.ts  # Duplicate cron process prevention
 │   ├── cronRepoResolver.ts  # Cron repo identity resolution (testable, extracted from trigger_cron)
 │   ├── cronStageResolver.ts  # Cron stage resolution from top-level state file (testable)
+│   ├── decisionPassLock.ts  # One decision pass per repository and pass kind at a time (pid + start-time lock file, taken over once its holder is dead), so a webhook run and a cron run never both file for the same decided issue
+│   ├── issueClosedDecisionRouter.ts  # issues.closed routing: a closed Regression Suite audit or Promotion Proposal starts its decision pass right away; the cron's daily pass stays the safety net
 │   ├── issueClosedUnblockRouter.ts  # Pure selection + DI orchestration for issues.closed dependency-unblock; uses extractDependencies (prose-aware) instead of heading-only parseDependencies
 │   ├── issueDependencies.ts
 │   ├── issueEligibility.ts

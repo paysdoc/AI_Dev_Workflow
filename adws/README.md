@@ -677,8 +677,7 @@ app_docs/                         # Generated documentation
 - `claudeAgent.ts` - Claude Code CLI integration and process spawning
 - `agentProcessHandler.ts` - Agent process lifecycle management (extracted from claudeAgent)
 - `planAgent.ts` - Planning agent implementation
-- `validationAgent.ts` - Validation agent: compares plan behaviors against BDD scenario coverage; outputs structured JSON with aligned/mismatches/summary (not run by any orchestrator; Alignment replaced it)
-- `resolutionAgent.ts` - Resolution agent: reconciles plan/scenario mismatches using the GitHub issue as sole source of truth (not run by any orchestrator; Alignment replaced it)
+- `validationAgent.ts` - `findScenarioFiles` (`@adw-{N}` feature discovery) and the `ValidationResult` shape the scenario fidelity agent returns
 - `buildAgent.ts` - Build/implementation agent
 - `testAgent.ts` - Testing agent with retry coordination
 - `reviewAgent.ts` - Review agent
@@ -730,7 +729,6 @@ app_docs/                         # Generated documentation
 **Phases** (`phases/`):
 - `autoMergePhase.ts` - Auto-approve and merge PR after review passes (non-fatal, last phase in review orchestrators)
 - `planPhase.ts` - Planning phase implementation
-- `planValidationPhase.ts` - Plan validation phase implementation (compares plan against BDD scenarios; not run by any orchestrator; Alignment replaced it)
 - `buildPhase.ts` - Build phase implementation
 - `scenarioTestPhase.ts` - BDD scenario test phase (runs `@adw-{issueNumber}` and `@regression` scenarios under the dev server the repository declares; a server that does not start is a failed review, and no scenario runs)
 - `declaredDevServer.ts` - The dev server a repository declares in its raw `.adw/commands.md`, read the same way for the baseline and the scenario phase
