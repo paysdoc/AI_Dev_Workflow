@@ -8,7 +8,7 @@ import { Then, When } from '@cucumber/cucumber';
 import assert from 'assert';
 
 import type { RegressionWorld } from '../../regression/step_definitions/world.ts';
-import { POLL_LINE, cronOutputsOf, outputTail, runCronWithDue, type CronCadence } from './feature-1142-cron.ts';
+import { POLL_LINE, cronOutputsOf, outputTail, runCronWithDue, type CronCadence } from '../../regression/step_definitions/feature-1142-cron.ts';
 
 const CRON_STEP_TIMEOUT_MS = 180_000;
 const ON_DAILY_CADENCE: readonly CronCadence[] = [

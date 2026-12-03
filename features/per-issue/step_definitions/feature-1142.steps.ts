@@ -25,17 +25,16 @@ import {
   runCronWithSweepDue,
   seedMergedPullRequest,
   subjectOfCommitDeleting,
-} from './feature-1142-cron.ts';
+} from '../../regression/step_definitions/feature-1142-cron.ts';
 import {
   CUCUMBER_JS,
   addPerIssueScenario,
-  configureTarget,
   defineStep,
   perIssueFeatureOf,
   requireTarget,
   shareStepsWithRegressionSuite,
   useStep,
-} from './feature-1142-target.ts';
+} from '../../regression/step_definitions/feature-1142-target.ts';
 
 const CRON_STEP_TIMEOUT_MS = 180_000;
 const CHORE_LABEL = 'adw:chore';
@@ -57,13 +56,6 @@ function theOneFiledIssue(world: RegressionWorld) {
   assert.strictEqual(filed.length, 1, `Expected the cron to have filed exactly one issue, but it filed ${filed.length}: ${filed.map((issue) => issue.title).join(', ') || 'none'}`);
   return filed[0];
 }
-
-Given(
-  "the target repository's scenario configuration names the BDD framework {string}, the per-issue scenario directory {string} and the step definition directory {string}",
-  function (this: RegressionWorld, framework: string, perIssueDirectory: string, stepDefinitionDirectory: string) {
-    configureTarget(this, framework, perIssueDirectory, stepDefinitionDirectory);
-  },
-);
 
 Given(
   'the target repository holds the Per-Issue Scenario {string} of issue {int}, whose pull request merged {int} days ago',

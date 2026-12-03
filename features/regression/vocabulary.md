@@ -1703,3 +1703,55 @@ This section also reuses already-registered phrases, so they need no new rows:
 - `the scenario proof records no blocker failures` (T-PY3)
 - `the scenario proof records a blocker failure for the tag {string}` (T-S12)
 - `the ADW TypeScript type-check passes` (T22)
+
+---
+
+## Given/When/Then — The Cron's Promotion Proposal and Its Decision Pass (@promotion-proposal-opt-out, @promotion-decision-once)
+
+These phrases pin how the cron files its weekly Promotion Proposal and how its decision pass acts on a
+proposal the owner decided. The rows extend the subprocess pattern ("Smoke processes" above): the real
+`adws/triggers/trigger_cron.ts --target-repo acme/widgets` runs as a child process through the hermetic
+subprocess harness for one tick, with only the cadence a When names due (`PROMOTION_PROPOSAL_INTERVAL_CYCLES`
+or `PROMOTION_DECISION_INTERVAL_CYCLES`, at 1) and every other cadence out of reach (1000000), and is
+stopped once that tick has polled. The target repository is the `acme/widgets` workspace, whose `.adw/`
+scenario configuration and Per-Issue Scenarios the Givens commit on `main`, with `origin/main` following
+it. The cron runs with `ADW_GH_LAND_PATH`
+on the workspace, so the `gh` shadow lands each pull request the cron merges on the workspace's default
+branch, as GitHub's merge reaches the remote. The promotion analysis agent is the Claude CLI stub,
+programmed by a marker manifest in the harness's `TARGET_REPOS_DIR`, above every worktree the cron
+creates. The mock forge keeps no issue the shadow filed, so a When that runs the cron again first puts
+the issue the earlier run filed back on it, open and with the labels it was given. Every assertion
+targets a runtime artefact: the forge writes the `gh` shadow recorded on the mock server, across every
+cron run of the scenario, the target repository's default branch, the cron's output and the launch
+recorder. No step reads, greps or parses a source file, satisfying the Rot-Detection Rubric. The
+definitions live in `features/regression/step_definitions/`: `feature-1145.steps.ts` (G-NP1–3, W-NP1,
+W-NP2, T-NP1, T-NP2) and `feature-1146.steps.ts` (G-NP4, W-NP3, W-NP4, T-NP3–7), over the helpers
+`feature-1142-cron.ts` (the cron run and its forge writes), `feature-1142-target.ts` (the target
+repository), `feature-1145-proposal.ts` (Nominations, the analysis agent and the filed proposal),
+`feature-1146-decision.ts` (the decided proposal, the implementation issue and the decline pull request)
+and `feature-1173-webhook.ts` (the webhook server's outputs the implementation issue's number is also
+read from). The `@regression` and `@regression and (@subprocess or @webhook)` hooks give the rows the
+mock server and the subprocess harness, so a scenario that uses these phrases carries `@subprocess`;
+the files have no hooks of their own, and their state is held per World.
+
+| # | Phrase | Semantics | Pattern | Assertion target |
+|---|--------|-----------|---------|-----------------|
+| G-NP1 | `the target repository's scenario configuration names the BDD framework {string}, the per-issue scenario directory {string} and the step definition directory {string}` | Lays out the `acme/widgets` workspace and commits on `main` a CommonJS `package.json`, a `.adw/commands.md` that sets every command to `N/A` but `## Run Scenarios by Tag`, and a `.adw/scenarios.md` naming the scenario directory (the per-issue directory's parent), the per-issue scenario directory, the BDD framework and the step definition directory. For `cucumber-js` it also commits a `cucumber.json` loading the per-issue and `features/regression` features and the `.js` step files of the step definition directory and of the per-issue directory's `step_definitions`, and the run-by-tag command runs the checkout's own cucumber-js by absolute path, with `NODE_PATH` on the checkout's `node_modules` and `NODE_OPTIONS` cleared. Every other target Given fails unless this one ran first | subprocess | target repository's default branch (SUT input) |
+| G-NP2 | `the target repository holds the Per-Issue Scenario {string} of issue {int}, whose pull request merged {int} days ago, with the nominated scenario {string}` | Fails unless the path lies in the per-issue scenario directory and is `feature-<issue>.feature`. Commits it on `main` as a feature tagged `@adw-<issue>` holding one scenario of that name, whose own tag line carries `@adw-<issue> @nominated`. Seeds on the mock server pull request 1000000 + the issue, from `feature-issue-<issue>` into `main`, closing the issue, `MERGED` that many days ago. Records the Nomination, as merged, on the World for G-NP3 and G-NP4 | subprocess | target repository's default branch + mock server state (SUT input) |
+| G-NP3 | `the promotion analysis agent writes for each candidate why it qualifies and how it fits the existing Regression Suite, including overlap with scenarios already there` | Builds, for each Nomination recorded so far whose pull request merged, in issue order, a short canned analysis (why it qualifies, how it fits, one overlapping regression scenario) and writes it as the text the Claude CLI stub answers `/promote_regression_vocabulary` with, through the `.adw-stub-manifest.json` marker in the harness's `TARGET_REPOS_DIR`; the stub answers every other command with an error. Fails when the answer is longer than the stub's 500 characters, and without the subprocess harness | subprocess | Claude CLI stub manifest (SUT input) |
+| G-NP4 | `the owner closed as completed the Promotion Proposal offering those {word} scenarios, with {string} ticked` | Reads `one`, `two` or `three` as the number of offered scenarios, failing for any other word, and fails unless the target repository holds exactly that many recorded Nominations, one of them the ticked scenario. Seeds on the mock forge, as its only issue, the Promotion Proposal `buildPromotionProposal` builds for every recorded Nomination, filed 5 days ago and labelled as the weekly pass labels one, with the ticked scenario's checkbox ticked, closed with `state_reason` `completed`. Keeps the proposal's number for T-NP7 | subprocess | mock server state (SUT input) |
+| W-NP1 | `the cron runs with its weekly Promotion Proposal pass due` | Empties the mock issue queue, then runs the cron for one tick with only `PROMOTION_PROPOSAL_INTERVAL_CYCLES` due (180 s step timeout, the cron bounded at 150 s). Fails, without running it, when the checkout holds a `paused_auth` workflow; fails when the run ends before the tick has polled, and unless the output holds `promotionProposalPass:` | subprocess | cron process output + recorded requests |
+| W-NP2 | `the cron polls again while the proposal its first run filed is still open and older than the cron's grace period` | Takes the one Promotion Proposal T-NP1 reads, puts it back on the mock forge open, with the labels the cron gave it, filed twice the cron's grace period (`GRACE_PERIOD_MS`) ago, then runs the cron again for one tick with no pass due. Fails unless the cron's `POLL:` line names the proposal's number, so the poll found it | subprocess | mock server state (SUT input) + cron process output |
+| W-NP3 | `the cron runs with its Promotion Proposal decision pass due` | Runs the cron for one tick with only `PROMOTION_DECISION_INTERVAL_CYCLES` due, leaving the mock forge's issues as G-NP4 left them (180 s step timeout). Fails as W-NP1 does, and unless the output holds `promotionDecisionPass:` | subprocess | cron process output + recorded requests |
+| W-NP4 | `the cron is restarted and runs again with its Promotion Proposal decision pass due` | Takes the one implementation issue T-NP3 reads and puts it back on the mock forge, open and with the labels the shadow gave it (the mock keeps no issue the shadow filed), then runs a fresh cron process with the decision pass due, as W-NP3 | subprocess | mock server state (SUT input) + cron process output + recorded requests |
+| T-NP1 | `the cron filed exactly one Promotion Proposal in the target repository` | Asserts the forge writes hold exactly one issue filed in `acme/widgets` (`POST /repos/acme/widgets/issues`) titled `Promotion Proposal …`, and that the cron's outputs hold exactly one `filed Promotion Proposal #N` line, which gives the proposal its number (the shadow numbers an issue as it files it, the mock does not) | subprocess | recorded requests + cron process output |
+| T-NP2 | `that proposal carries the label {string} and the Promotion Proposal label` | Takes T-NP1's proposal and asserts the labels the shadow added to it (`POST …/issues/<N>/labels`) include the named label and `promotion-proposal`, listing its labels otherwise | subprocess | recorded requests |
+| T-NP3 | `the cron filed exactly one implementation issue in the target repository` | Asserts the forge writes hold exactly one issue filed in `acme/widgets` titled `chore: promote …`, and that the outputs of the scenario's cron (or webhook server) runs hold exactly one `filed implementation issue #N for Promotion Proposal #M` line, which gives the issue its number | subprocess | recorded requests + cron process output |
+| T-NP4 | `that implementation issue names the scenario {string} of issue {int}` | Takes T-NP3's issue and asserts the candidates `implementationIssueCandidates` reads from it include that issue's scenario, and that its body names the scenario in backticks | subprocess | recorded requests |
+| T-NP5 | `the cron opened exactly one sweep pull request in the target repository` | Asserts the forge writes hold exactly one pull request opened in `acme/widgets` (`POST /repos/acme/widgets/pulls`) across every cron run of the scenario, and that it came from the `chore/nomination-decline` branch | subprocess | recorded requests |
+| T-NP6 | `the cron's merged sweep pull request replaced {string} with {string} on the scenario {string} of issue {int}` | Asserts the cron opened and merged (`PUT …/pulls/<N>/merge`) at least one pull request from `chore/nomination-decline`. Reads the issue's Per-Issue Scenario as the target repository's `main` holds it (`git show main:<path>`), asserts the tag line right above the scenario's `Scenario:` line carries the replacement and not the replaced tag, and that the last commit on `main` touching the file has a subject starting `chore: decline `. The file is what the merged pull request landed, an artefact, not a source file | subprocess | recorded requests + git artefact (target repository's default branch) |
+| T-NP7 | `the cron commented on that Promotion Proposal exactly once` | Counts every comment posted on the proposal G-NP4 seeded (`POST …/issues/<N>/comments`) across all the scenario's cron runs, asserts there is exactly one, and that it holds the hidden decision marker (`<!-- adw-proposal-decision:`), showing every comment and the last output otherwise | subprocess | recorded requests |
+
+This section also reuses already-registered phrases, so they need no new rows: `the ADW codebase is
+checked out` (G18, Background) and `the cron launched no orchestrator` (T-SP3), which the launch
+recorder answers across every cron run of the scenario.

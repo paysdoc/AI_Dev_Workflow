@@ -12,11 +12,11 @@
 import assert from 'assert';
 
 import { allocateRandomPort } from '../../../adws/core/portAllocator.ts';
-import { targetCloneUrl } from '../../regression/support/fixtureTargetRepo.ts';
-import { realScriptPath } from '../../regression/support/harnessOrchestrators.ts';
-import { SURFACE_REPO } from '../../regression/support/mockForgeProviders.ts';
-import { findRealBunx, runThroughHarness } from '../../regression/support/subprocessRun.ts';
-import type { RegressionWorld } from '../../regression/step_definitions/world.ts';
+import { targetCloneUrl } from '../support/fixtureTargetRepo.ts';
+import { realScriptPath } from '../support/harnessOrchestrators.ts';
+import { SURFACE_REPO } from '../support/mockForgeProviders.ts';
+import { findRealBunx, runThroughHarness } from '../support/subprocessRun.ts';
+import type { RegressionWorld } from './world.ts';
 import { outputTail } from './feature-1142-cron.ts';
 
 const WEBHOOK_TIMEOUT_MS = 120_000;

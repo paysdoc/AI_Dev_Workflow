@@ -9,40 +9,25 @@ import { Given, Then, When } from '@cucumber/cucumber';
 import assert from 'assert';
 
 import type { RegressionWorld } from '../../regression/step_definitions/world.ts';
-import { labelsOf, outputTail, runCronWithSweepDue, seedMergedPullRequest } from './feature-1142-cron.ts';
-import { addPerIssueScenario } from './feature-1142-target.ts';
-import { PAST_THE_GRACE_PERIOD_MS, keepProposalOpen, theFiledProposal } from './feature-1145-proposal.ts';
+import { labelsOf, outputTail, runCronWithSweepDue, seedMergedPullRequest } from '../../regression/step_definitions/feature-1142-cron.ts';
+import { addPerIssueScenario } from '../../regression/step_definitions/feature-1142-target.ts';
+import { PAST_THE_GRACE_PERIOD_MS, keepProposalOpen, theFiledProposal } from '../../regression/step_definitions/feature-1145-proposal.ts';
 import {
   OwnerClose,
-  commentsPostedOn,
   decisionCommentAndClose,
-  holdsDecisionRecord,
-  isDeclineBranch,
-  keepImplementationIssueOpen,
-  mergedDeclinePullRequests,
   namesScenario,
-  openedPullRequests,
-  runDecisionPass,
+  offeredCount,
   scenarioTagsOnDefaultBranch,
   seedClosedProposal,
   seedProposalOpenFor,
   seededProposalNumber,
-  subjectOfLastCommitTo,
   theFiledImplementationIssue,
-} from './feature-1146-decision.ts';
+} from '../../regression/step_definitions/feature-1146-decision.ts';
 
 const CRON_STEP_TIMEOUT_MS = 180_000;
-const OFFERED_COUNTS: Readonly<Record<string, number>> = { one: 1, two: 2, three: 3 };
-const DECLINE_COMMIT = /^chore: decline /;
 const NOMINATION_DECLINED_TAG = '@nomination-declined';
 /** The sweep logs one of these only once it has read the usage report of its cucumber-js dry run. */
 const USAGE_REPORT_READ: readonly RegExp[] = [/no unused step definitions/, /filed removal issue #\d+/, /is still open — not filing another/];
-
-function offeredCount(word: string): number {
-  const count = OFFERED_COUNTS[word];
-  assert.ok(count !== undefined, `Expected the number of offered scenarios as one of ${Object.keys(OFFERED_COUNTS).join(', ')}, but got "${word}"`);
-  return count;
-}
 
 /**
  * Leaves the mock forge's issues as they are, so the sweep reads the Promotion Proposal the scenario put there. The sweep
@@ -68,13 +53,6 @@ Given(
 );
 
 Given(
-  'the owner closed as completed the Promotion Proposal offering those {word} scenarios, with {string} ticked',
-  async function (this: RegressionWorld, offered: string, ticked: string) {
-    await seedClosedProposal(this, OwnerClose.Completed, offeredCount(offered), [ticked]);
-  },
-);
-
-Given(
   'the owner closed as not planned the Promotion Proposal offering those {word} scenarios, with {string} ticked',
   async function (this: RegressionWorld, offered: string, ticked: string) {
     await seedClosedProposal(this, OwnerClose.NotPlanned, offeredCount(offered), [ticked]);
@@ -95,23 +73,6 @@ Given(
 
 Given('the Promotion Proposal offering that scenario has been open for {int} days', async function (this: RegressionWorld, days: number) {
   await seedProposalOpenFor(this, days);
-});
-
-When('the cron runs with its Promotion Proposal decision pass due', { timeout: CRON_STEP_TIMEOUT_MS }, async function (this: RegressionWorld) {
-  await runDecisionPass(this);
-});
-
-When(
-  'the cron is restarted and runs again with its Promotion Proposal decision pass due',
-  { timeout: CRON_STEP_TIMEOUT_MS },
-  async function (this: RegressionWorld) {
-    await keepImplementationIssueOpen(this);
-    await runDecisionPass(this);
-  },
-);
-
-Then('the cron filed exactly one implementation issue in the target repository', function (this: RegressionWorld) {
-  theFiledImplementationIssue(this);
 });
 
 Then(
@@ -141,27 +102,11 @@ Then(
   },
 );
 
-Then('that implementation issue names the scenario {string} of issue {int}', function (this: RegressionWorld, scenarioName: string, issueNumber: number) {
-  const issue = theFiledImplementationIssue(this);
-  assert.ok(namesScenario(issue, { issueNumber, scenarioName }), `Expected implementation issue #${issue.number} to name "${scenarioName}" of issue ${issueNumber}, but its body is:\n${issue.body}`);
-});
-
 Then('that implementation issue does not name the scenario {string} of issue {int}', function (this: RegressionWorld, scenarioName: string, issueNumber: number) {
   const issue = theFiledImplementationIssue(this);
   assert.ok(!namesScenario(issue, { issueNumber, scenarioName }), `Expected implementation issue #${issue.number} not to name "${scenarioName}" of issue ${issueNumber}, but its body is:\n${issue.body}`);
   assert.ok(!issue.body.includes(scenarioName), `Expected implementation issue #${issue.number} not to mention "${scenarioName}", but its body is:\n${issue.body}`);
 });
-
-Then(
-  "the cron's merged sweep pull request replaced {string} with {string} on the scenario {string} of issue {int}",
-  function (this: RegressionWorld, replaced: string, replacement: string, scenarioName: string, issue: number) {
-    const merged = mergedDeclinePullRequests(this);
-    assert.ok(merged.length > 0, `Expected the cron to have opened and merged a pull request declining the Nominations. Last output:\n${outputTail(this.lastOutput)}`);
-    const tags = scenarioTagsOnDefaultBranch(this, issue, scenarioName);
-    assert.ok(tags.includes(replacement) && !tags.includes(replaced), `Expected "${scenarioName}" of issue ${issue} to carry ${replacement} in place of ${replaced} on the default branch, but its tags are: ${tags.join(' ')}`);
-    assert.match(subjectOfLastCommitTo(this, issue), DECLINE_COMMIT, `Expected the decline commit, merged through pull request #${merged.join(', #')}, to have changed the scenario of issue ${issue}`);
-  },
-);
 
 Then(
   "the scenario {string} of issue {int} does not carry {string} on the target repository's default branch",
@@ -176,17 +121,6 @@ Then('the cron commented on that Promotion Proposal and closed it', function (th
   const { comment, close } = decisionCommentAndClose(this, proposal);
   assert.ok(comment !== -1, `Expected the cron to have left its decision record on Promotion Proposal #${proposal}. Last output:\n${outputTail(this.lastOutput)}`);
   assert.ok(close > comment, `Expected the cron to have closed Promotion Proposal #${proposal} after commenting on it. Last output:\n${outputTail(this.lastOutput)}`);
-});
-
-Then('the cron commented on that Promotion Proposal exactly once', function (this: RegressionWorld) {
-  const proposal = seededProposalNumber(this);
-  const comments = commentsPostedOn(this, proposal);
-  assert.strictEqual(
-    comments.length,
-    1,
-    `Expected the cron, across all its runs, to have commented on Promotion Proposal #${proposal} exactly once, but it commented ${comments.length} time(s):\n${comments.join('\n---\n') || 'none'}\nLast output:\n${outputTail(this.lastOutput)}`,
-  );
-  assert.ok(holdsDecisionRecord(comments[0]), `Expected the one comment on Promotion Proposal #${proposal} to hold the decision record, but it reads:\n${comments[0]}`);
 });
 
 When(
@@ -218,9 +152,3 @@ When(
     await runSweepBesideTheProposal(this);
   },
 );
-
-Then('the cron opened exactly one sweep pull request in the target repository', function (this: RegressionWorld) {
-  const opened = openedPullRequests(this);
-  assert.strictEqual(opened.length, 1, `Expected the cron to have opened exactly one pull request, but it opened ${opened.length}, from: ${opened.map((created) => created.head).join(', ') || 'none'}`);
-  assert.ok(isDeclineBranch(opened[0].head), `Expected the one pull request the cron opened to decline Nominations, but it came from the branch ${opened[0].head}`);
-});

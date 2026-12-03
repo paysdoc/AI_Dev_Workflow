@@ -8,7 +8,7 @@ import { Given, Then, When } from '@cucumber/cucumber';
 import assert from 'assert';
 
 import type { RegressionWorld } from '../../regression/step_definitions/world.ts';
-import { filedIssues, labelsOf, outputTail } from './feature-1142-cron.ts';
+import { filedIssues, labelsOf, outputTail } from '../../regression/step_definitions/feature-1142-cron.ts';
 import {
   addRegressionScenario,
   auditLinesOf,

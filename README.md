@@ -1092,6 +1092,8 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   │   ├── docsIndexSweepDecisions.test.ts
 │   │   ├── docsIndexSweepDefaults.test.ts
 │   │   ├── docsIndexSweepReportBranch.test.ts
+│   │   ├── decisionPassLock.test.ts
+│   │   ├── issueClosedDecisionRouter.test.ts
 │   │   ├── issueClosedUnblockRouter.test.ts
 │   │   ├── issueOpenedRouter.test.ts
 │   │   ├── mergeDispatchGate.test.ts
@@ -1108,6 +1110,7 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   │   ├── perIssueSweepStepUsage.unusedSteps.test.ts
 │   │   ├── promotionDecisionPass.helpers.ts  # Shared fakes for the promotion decision pass tests
 │   │   ├── promotionDecisionPass.test.ts
+│   │   ├── promotionDecisionPass.concurrency.test.ts  # Webhook and cron runs of the decision pass racing on one repository: the lock lets only one file
 │   │   ├── promotionProposalDefaults.test.ts
 │   │   ├── legacy/
 │   │   │   └── promotionProposalIssues.legacy.ts  # The base branch's promotionProposalIssues.ts, compared with the label-parameterised listings
@@ -1115,6 +1118,7 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   │   ├── promotionProposalIssues.test.ts
 │   │   ├── promotionProposalPass.test.ts
 │   │   ├── regressionAuditDecisionPass.test.ts
+│   │   ├── regressionAuditDecisionPass.concurrency.test.ts  # Webhook and cron runs of the audit decision pass racing on one repository: the lock lets only one file
 │   │   ├── regressionAuditIssues.test.ts
 │   │   ├── regressionAuditRun.test.ts
 │   │   ├── regressionAuditRunDefaults.test.ts
@@ -1131,8 +1135,8 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   │   ├── takeoverHandler.integration.test.ts  # Integration test for the abandoned takeover path
 │   │   ├── trigger_cron.overlappingTicks.test.ts  # Cadence gates when a tick starts while the previous one is still awaiting a slow step (#1168)
 │   │   ├── trigger_cron.test.ts
-│   │   ├── trigger_cron.overlappingTicks.test.ts  # A tick that starts while the previous one is still parked on a slow step: the per-tick cycle snapshot the cadence gates read
 │   │   ├── trigger_webhook.test.ts
+│   │   ├── trigger_webhook.issueClosed.test.ts  # issues.closed delivery starting the decision passes for a closed Promotion Proposal or Regression Suite audit
 │   │   ├── triggerCronAwaitingMerge.test.ts
 │   │   ├── upgradeRedrive.test.ts
 │   │   ├── webhookEventBoundary.test.ts
@@ -1158,12 +1162,12 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   ├── perIssueSweepPersist.ts  # Persists a sweep removal batch via a dedicated worktree/branch/immediately-merged PR, resolved from the passed launch boundary — worktree ops on its GitContext, PR ops on its CodeHost (#797)
 │   ├── perIssueSweepStepUsage.ts  # The sweep's dry run that writes the scenario runner's usage report, the step files it keeps out of a removal batch, and the reconcile that files at most one unused-step `adw:chore` issue per repository; never throws
 │   ├── promotionDecisionDefaults.ts  # The decision pass's defaults on the launch boundary: proposal and implementation-issue listings, the `chore/nomination-decline` checkout and immediately merged decline PR, implementation-issue filing, the decision record and the close of an expired proposal
-│   ├── promotionDecisionPass.ts  # Daily Promotion Proposal decision pass: acts once on each decided or 30-day-old proposal — files the `adw:chore` implementation issue for the approved candidates, declines the others, leaves a decision record
+│   ├── promotionDecisionPass.ts  # Promotion Proposal decision pass (on the `issues.closed` webhook, and daily from the cron as the safety net): acts once on each decided or 30-day-old proposal — files the `adw:chore` implementation issue for the approved candidates, declines the others, leaves a decision record
 │   ├── promotionProposalDefaults.ts  # The weekly pass's defaults on the launch boundary: proposal listing, read-only default-branch checkout, merge lookup, analysis agent run in the checkout, filing labelled `adw:none` first
 │   ├── promotionProposalIssues.ts  # The repository's Promotion Proposals as the forge lists them (label search), the open proposals' candidates, and the sweep's exemptions; the listings take their label, so the Regression Suite audits and their removal issues are listed by the same code
 │   ├── promotionProposalPass.ts  # Weekly Promotion Proposal pass: files one proposal of the eligible Nominations when none is open or recent; never throws
 │   ├── regressionAuditDecisionDefaults.ts  # The audit decision pass's defaults on the launch boundary: audit and removal-issue listings, removal-issue filing and the read-back decision record
-│   ├── regressionAuditDecisionPass.ts  # Daily Regression Suite audit decision pass: files one `adw:chore` removal issue for an audit closed as completed with scenarios unticked, records each decided audit once, never touches an open one; never throws
+│   ├── regressionAuditDecisionPass.ts  # Regression Suite audit decision pass (on the `issues.closed` webhook, and daily from the cron as the safety net): files one `adw:chore` removal issue for an audit closed as completed with scenarios unticked, records each decided audit once, never touches an open one; never throws
 │   ├── regressionAuditIssues.ts  # The Regression Suite audits and audit removal issues as the forge lists them, and filing an issue whose labels must all land
 │   ├── regressionAuditRun.ts  # The hand-started Regression Suite audit: refuses while an audit is open, audits the suite in batches of 15 in a read-only checkout and files the audit with its page comments; never throws
 │   ├── regressionAuditRunDefaults.ts  # The audit run's defaults on the launch boundary: audit listing, `chore/regression-audit` checkout, regression feature files, the agent per batch, filing, page comments and their read-back
@@ -1172,6 +1176,8 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   ├── cronProcessGuard.ts  # Duplicate cron process prevention
 │   ├── cronRepoResolver.ts  # Cron repo identity resolution (testable, extracted from trigger_cron)
 │   ├── cronStageResolver.ts  # Cron stage resolution from top-level state file (testable)
+│   ├── decisionPassLock.ts  # Per-repository, per-pass filesystem lock under `agents/decision_pass_locks/` so the webhook and cron never run the same decision pass at once
+│   ├── issueClosedDecisionRouter.ts  # issues.closed routing: starts the Promotion Proposal or Regression Suite audit decision pass for the repository when a `promotion-proposal` or `regression-audit` issue is closed
 │   ├── issueClosedUnblockRouter.ts  # Pure selection + DI orchestration for issues.closed dependency-unblock; uses extractDependencies (prose-aware) instead of heading-only parseDependencies
 │   ├── issueDependencies.ts
 │   ├── issueEligibility.ts
@@ -1426,6 +1432,7 @@ features/               # BDD feature files (Gherkin .feature)
 │   ├── plan-commit/    # Regression scenarios covering the plan staying in the worktree: the plan phase adds no commit and no commit on the branch touches `specs/` (#930); worktree setup has git ignore `specs/` through the tracked `.gitignore`, once, leaving a `.gitignore` the branch already carries as it is; the plan phase leaves every other change uncommitted, even under `.claude/` and `.adw/`; and a full adwSdlc run posts no "Committing Plan" comment (#1077)
 │   ├── planner/        # Regression scenarios covering the planner of an issue in a target repository: it runs the framework checkout's current "/feature", "/bug" or "/chore" planning command from the copy worktree setup puts in the worktree, even when the branch tracks an older copy, and is handed the issue's number, adwId, title and body; and the planning command ADW ships tells the planner of a port that must not change behaviour to add a behavioural equivalence step whose comparison is a validation command, without forcing one on an issue that changes behaviour (#1104)
 │   ├── playwright/     # Regression scenarios covering web repositories running their Gherkin on ADW's Playwright project: the framework upgrade installing it in features/ byte-identical to its template (beside the repository's own e2e setup, never for cli), the scenario test phase running npx bddgen then npx playwright test with the dev server's address and ADW's report and proof paths, and a fresh web repository's real run (#992)
+│   ├── promotion/      # Regression scenarios covering the cron's Promotion Proposals: the weekly proposal is labelled adw:none and promotion-proposal and no orchestrator is launched for it once past the grace period; and the decision pass acting once on a proposal the owner closed as completed, filing no second implementation issue, opening no second sweep pull request and commenting once across a cron restart (#1145, #1146)
 │   ├── proof/          # Regression scenarios covering the scenario proof and the BDD Proof comment of a tag whose scenario runner writes no JUnit report to ADW_JUNIT_REPORT_PATH: the tag still passes or fails on its exit code, the comment shows "no report" and says the counts are unavailable instead of "0 passed, 0 failed", the comment and the tag's proof section warn that it passed on the exit code only, a report with no test case still fails as a blocker, and a run with a report is shown as before (#1102)
 │   ├── rate-limit/     # Regression scenarios covering rate-limit detection — the limit type and reset time carried from the stream parser through the rate-limit error to the pause-queue probe, which classifies documented signals only (#907) — and the in-process wait for a five-hour rate limit: the wait policy, the announced waits, liveness while waiting, and the pause-path fallback (#912)
 │   ├── resume/         # Regression scenario covering a workflow resumed after its worktree was removed: it parks as `worktree_lost` instead of re-running the planner (#1078)

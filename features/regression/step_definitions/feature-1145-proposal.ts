@@ -1,5 +1,5 @@
 /**
- * What the scenarios of feature-1145.feature give the cron and read back from it: the Nominations of the target repository,
+ * What the Promotion Proposal scenarios give the cron and read back from it: the Nominations of the target repository,
  * the analysis the promotion analysis agent answers with, an open Promotion Proposal on the mock forge, and the proposal the
  * cron filed, read from the forge writes the `gh` shadow recorded.
  *
@@ -16,9 +16,9 @@ import { GRACE_PERIOD_MS } from '../../../adws/core/config.ts';
 import { buildPromotionProposal, readProposalCandidates } from '../../../adws/promotion/proposalBody.ts';
 import { getMockServerState } from '../../../test/mocks/github-api-server.ts';
 import { STUB_MANIFEST_MARKER } from '../../../test/mocks/stubMarker.ts';
-import { DEFAULT_BRANCH } from '../../regression/support/fixtureTargetRepo.ts';
-import { requireHarness } from '../../regression/support/subprocessHarness.ts';
-import type { RegressionWorld } from '../../regression/step_definitions/world.ts';
+import { DEFAULT_BRANCH } from '../support/fixtureTargetRepo.ts';
+import { requireHarness } from '../support/subprocessHarness.ts';
+import type { RegressionWorld } from './world.ts';
 import { cronOutputsOf, filedIssues, keepIssueOpen, outputTail, runCronWithDue, type FiledIssue } from './feature-1142-cron.ts';
 
 export const PROMOTION_PROPOSAL_LABEL = 'promotion-proposal';

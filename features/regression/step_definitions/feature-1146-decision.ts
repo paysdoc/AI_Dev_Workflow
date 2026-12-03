@@ -1,5 +1,5 @@
 /**
- * What the scenarios of feature-1146.feature give the cron and read back from it: the Promotion Proposal the owner closed, or
+ * What the decision pass scenarios give the cron and read back from it: the Promotion Proposal the owner closed, or
  * left open, seeded on the mock forge as the weekly pass files one; the implementation issue the cron's decision pass filed,
  * read from the forge writes the `gh` shadow recorded; and the decline pull request it merged, read from those writes and from
  * the scenario's own tag line on the target repository's default branch.
@@ -13,11 +13,11 @@ import { buildPromotionProposal, readProposalCandidates } from '../../../adws/pr
 import { PROPOSAL_DECISION_MARKER } from '../../../adws/promotion/proposalDecisionRecord.ts';
 import { getMockServerState } from '../../../test/mocks/github-api-server.ts';
 import type { RecordedRequest } from '../../../test/mocks/types.ts';
-import { DEFAULT_BRANCH } from '../../regression/support/fixtureTargetRepo.ts';
-import { realGit } from '../../regression/support/fixtureWorktree.ts';
-import { SURFACE_REPO } from '../../regression/support/mockForgeProviders.ts';
-import { ensureTargetWorkspace } from '../../regression/support/subprocessHarness.ts';
-import type { RegressionWorld } from '../../regression/step_definitions/world.ts';
+import { DEFAULT_BRANCH } from '../support/fixtureTargetRepo.ts';
+import { realGit } from '../support/fixtureWorktree.ts';
+import { SURFACE_REPO } from '../support/mockForgeProviders.ts';
+import { ensureTargetWorkspace } from '../support/subprocessHarness.ts';
+import type { RegressionWorld } from './world.ts';
 import { cronOutputsOf, filedIssues, keepIssueOpen, outputTail, runCronWithDue, type FiledIssue } from './feature-1142-cron.ts';
 import { perIssueFeatureOf } from './feature-1142-target.ts';
 import { recordedNominations } from './feature-1145-proposal.ts';
@@ -32,6 +32,7 @@ const DECLINE_BRANCH = 'chore/nomination-decline';
 const IMPLEMENTATION_TITLE = /^chore: promote /;
 const FILED_IMPLEMENTATION_ISSUE = /filed implementation issue #(\d+) for Promotion Proposal #\d+/g;
 const REPO_PATH = `/repos/${SURFACE_REPO.owner}/${SURFACE_REPO.repo}`;
+const OFFERED_COUNTS: Readonly<Record<string, number>> = { one: 1, two: 2, three: 3 };
 
 /** The close reason as the forge's REST API names it. */
 export enum OwnerClose {
@@ -90,6 +91,12 @@ async function seedProposal(world: RegressionWorld, { closedAs, filedDaysAgo, ti
   const otherIssues = besideOtherIssues ? getMockServerState().issues : {};
   await world.mockContext.setState({ issues: { ...otherIssues, [String(SEEDED_PROPOSAL_NUMBER)]: proposal } });
   seededProposals.set(world, SEEDED_PROPOSAL_NUMBER);
+}
+
+export function offeredCount(word: string): number {
+  const count = OFFERED_COUNTS[word];
+  assert.ok(count !== undefined, `Expected the number of offered scenarios as one of ${Object.keys(OFFERED_COUNTS).join(', ')}, but got "${word}"`);
+  return count;
 }
 
 export function seedClosedProposal(world: RegressionWorld, closedAs: OwnerClose, offered: number, ticked: readonly string[], besideOtherIssues = false): Promise<void> {
