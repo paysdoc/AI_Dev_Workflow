@@ -462,33 +462,37 @@ export async function checkAndTrigger(boundary: LaunchBoundary | null = cronBoun
     return;
   }
 
+  // Ticks overlap: setInterval starts the next one while a slow step (the Per-Issue Sweep takes about a minute) is still being
+  // awaited here, and that tick moves the shared counter on. Every cadence gate of this tick therefore reads this snapshot,
+  // never the shared counter, or each gate after a slow await misses its cycle for good (#1168).
   cycleCount += 1;
+  const cycle = cycleCount;
 
   if (await handleAuthGateTick(boundary)) return;
 
-  await runPauseQueueScanTick(cycleCount);
+  await runPauseQueueScanTick(cycle);
   await scanAuthQueue(boundary, buildTargetRepoArgs());
 
-  if (cycleCount % HUNG_DETECTOR_INTERVAL_CYCLES === 0) {
+  if (cycle % HUNG_DETECTOR_INTERVAL_CYCLES === 0) {
     runHungDetectorSweep(Date.now());
   }
 
-  await runJanitorTick(cycleCount);
+  await runJanitorTick(cycle);
 
   // Before the sweep, so that a proposal filed in a tick shields its candidates from that tick's sweep.
-  await runPromotionProposalTick(cycleCount);
+  await runPromotionProposalTick(cycle);
 
   // The cadence gate, the no-launch-context skip, and the non-fatal swallow all live inside
   // runPerIssueScenarioSweepTick.
-  await runPerIssueScenarioSweepTick(cycleCount);
+  await runPerIssueScenarioSweepTick(cycle);
 
   // After the sweep: that sweep still keeps the candidates of a proposal decided in this tick, and the next one lists the
   // implementation issue that keeps the approved ones.
-  await runPromotionDecisionTick(cycleCount);
-  await runRegressionAuditDecisionTick(cycleCount);
+  await runPromotionDecisionTick(cycle);
+  await runRegressionAuditDecisionTick(cycle);
 
   // The gate and the non-fatal swallow both live inside runDocsIndexSweepTick.
-  await runDocsIndexSweepTick(cycleCount);
+  await runDocsIndexSweepTick(cycle);
 
   const now = Date.now();
   const cancelledThisCycle = new Set<number>();

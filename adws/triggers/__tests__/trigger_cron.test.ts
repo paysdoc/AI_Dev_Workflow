@@ -140,8 +140,9 @@ import { clearClaudeCodePathCache } from '../../core/environment';
 import { createRecordingClaudeCli, overrideEnv, type RecordingClaudeCli } from '../../core/__tests__/fixtures/recordingClaudeCli';
 import type { LaunchBoundary } from '../../core';
 import { AgentStateManager } from '../../core/agentState';
-import { log, JANITOR_INTERVAL_CYCLES, PER_ISSUE_SCENARIO_SWEEP_INTERVAL_CYCLES, DOCS_INDEX_SWEEP_INTERVAL_CYCLES, PROMOTION_PROPOSAL_INTERVAL_CYCLES, PROMOTION_DECISION_INTERVAL_CYCLES } from '../../core';
+import { log, HUNG_DETECTOR_INTERVAL_CYCLES, JANITOR_INTERVAL_CYCLES, PER_ISSUE_SCENARIO_SWEEP_INTERVAL_CYCLES, DOCS_INDEX_SWEEP_INTERVAL_CYCLES, PROMOTION_PROPOSAL_INTERVAL_CYCLES, PROMOTION_DECISION_INTERVAL_CYCLES } from '../../core';
 import { probeRateLimit } from '../rateLimitProbe';
+import { scanPauseQueue } from '../pauseQueueScanner';
 import type { HungOrchestrator } from '../../core/hungOrchestratorDetector';
 
 function makeEntry(overrides: Partial<HungOrchestrator> = {}): HungOrchestrator {
@@ -757,5 +758,54 @@ describe('checkAndTrigger — the ## Continue directive scan', () => {
     );
 
     expect(handleContinueDirective).not.toHaveBeenCalled();
+  });
+});
+
+describe('checkAndTrigger — the cycle a tick gates its cadenced passes on (#1168)', () => {
+  const BOUNDARY = {
+    repoId: { owner: 'test-owner', repo: 'test-repo' },
+    providers: { issueTracker: { listIssues: () => [] }, codeHost: {} },
+  } as unknown as LaunchBoundary;
+  const scanMock = vi.mocked(scanPauseQueue);
+  const findHungMock = vi.mocked(findHungOrchestrators);
+
+  /** The cycle the most recent tick handed to the pause-queue scan, its first step after taking the cycle. */
+  function lastScannedCycle(): number {
+    return scanMock.mock.calls[scanMock.mock.calls.length - 1][0] as number;
+  }
+
+  beforeEach(() => {
+    scanMock.mockClear();
+    findHungMock.mockClear();
+    vi.mocked(filterEligibleIssues).mockReturnValue({ eligible: [], filteredAnnotations: [], overlapDeferrals: [] });
+  });
+
+  afterEach(() => {
+    vi.mocked(filterEligibleIssues).mockReset();
+  });
+
+  it('runs the hung-detector sweep of its cadence cycle even when another tick starts while it is still awaiting an earlier step', async () => {
+    // Advance the module's counter until the next tick lands on a cadence cycle.
+    await checkAndTrigger(BOUNDARY);
+    while ((lastScannedCycle() + 1) % HUNG_DETECTOR_INTERVAL_CYCLES !== 0) await checkAndTrigger(BOUNDARY);
+    findHungMock.mockClear();
+
+    let releaseSlowStep!: () => void;
+    scanMock.mockImplementationOnce(() => new Promise<void>((resolve) => { releaseSlowStep = resolve; }));
+
+    const cadenceTick = checkAndTrigger(BOUNDARY);
+    await vi.waitFor(() => expect(releaseSlowStep).toBeTypeOf('function'));
+    const cadenceCycle = lastScannedCycle();
+    expect(cadenceCycle % HUNG_DETECTOR_INTERVAL_CYCLES).toBe(0);
+
+    // A tick that starts while the first one is still awaiting moves the shared counter on.
+    await checkAndTrigger(BOUNDARY);
+    expect(lastScannedCycle()).toBe(cadenceCycle + 1);
+    expect(findHungMock).not.toHaveBeenCalled();
+
+    releaseSlowStep();
+    await cadenceTick;
+
+    expect(findHungMock).toHaveBeenCalledTimes(1);
   });
 });
