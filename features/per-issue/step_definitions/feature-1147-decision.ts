@@ -16,6 +16,7 @@ import { ensureTargetWorkspace } from '../../regression/support/subprocessHarnes
 import type { RegressionWorld } from '../../regression/step_definitions/world.ts';
 import { cronOutputsOf, filedIssues, labelsOf, outputTail, type FiledIssue } from './feature-1142-cron.ts';
 import { AUDIT_TITLE, auditLinesOf, regressionKeyOf, theFiledAudit } from './feature-1147-suite.ts';
+import { webhookOutputsOf } from './feature-1173-webhook.ts';
 
 const DAY_MS = 86_400_000;
 const SEEDED_AUDIT_NUMBER = 114_799;
@@ -113,7 +114,7 @@ export function assertPassRan(world: RegressionWorld): string {
 export function theFiledRemovalIssue(world: RegressionWorld): FiledRemovalIssue {
   const audit = decidedAuditNumber(world);
   const byCron = filedIssues(world).filter((issue) => !AUDIT_TITLE.test(issue.title));
-  const logged = cronOutputsOf(world).flatMap((output) => [...output.matchAll(FILED_REMOVAL)]);
+  const logged = [...webhookOutputsOf(world), ...cronOutputsOf(world)].flatMap((output) => [...output.matchAll(FILED_REMOVAL)]);
   const titles = byCron.map((issue) => issue.title).join(', ') || 'none';
   assert.strictEqual(byCron.length, 1, `Expected the cron to have filed exactly one issue, but it filed ${byCron.length}: ${titles}`);
   assert.match(byCron[0].title, REMOVAL_TITLE, `Expected the cron's one issue to be the removal chore, but it is: ${byCron[0].title}`);

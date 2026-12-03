@@ -11,6 +11,7 @@ import type { NominationKey } from '../../../adws/promotion/nominationCollector.
 import { implementationIssueCandidates } from '../../../adws/promotion/promotionImplementationIssue.ts';
 import { buildPromotionProposal, readProposalCandidates } from '../../../adws/promotion/proposalBody.ts';
 import { PROPOSAL_DECISION_MARKER } from '../../../adws/promotion/proposalDecisionRecord.ts';
+import { getMockServerState } from '../../../test/mocks/github-api-server.ts';
 import type { RecordedRequest } from '../../../test/mocks/types.ts';
 import { DEFAULT_BRANCH } from '../../regression/support/fixtureTargetRepo.ts';
 import { realGit } from '../../regression/support/fixtureWorktree.ts';
@@ -20,6 +21,7 @@ import type { RegressionWorld } from '../../regression/step_definitions/world.ts
 import { cronOutputsOf, filedIssues, keepIssueOpen, outputTail, runCronWithDue, type FiledIssue } from './feature-1142-cron.ts';
 import { perIssueFeatureOf } from './feature-1142-target.ts';
 import { recordedNominations } from './feature-1145-proposal.ts';
+import { webhookOutputsOf } from './feature-1173-webhook.ts';
 
 const DAY_MS = 86_400_000;
 const SEEDED_PROPOSAL_NUMBER = 114_699;
@@ -50,6 +52,8 @@ interface ProposalSeed {
   readonly closedAs: OwnerClose | null;
   readonly filedDaysAgo: number;
   readonly ticked: readonly string[];
+  /** Keeps the issues already on the forge beside the proposal; otherwise the proposal is the only issue there. */
+  readonly besideOtherIssues?: boolean;
 }
 
 const seededProposals = new WeakMap<RegressionWorld, number>();
@@ -64,8 +68,8 @@ function closeFields(closedAs: OwnerClose | null): Record<string, string> {
   return { state: 'closed', state_reason: closedAs, closed_at: new Date().toISOString() };
 }
 
-/** The proposal the weekly pass files for every Nomination the Givens recorded, with the owner's ticks, as the only issue on the forge. */
-async function seedProposal(world: RegressionWorld, { closedAs, filedDaysAgo, ticked }: ProposalSeed): Promise<void> {
+/** The proposal the weekly pass files for every Nomination the Givens recorded, with the owner's ticks. */
+async function seedProposal(world: RegressionWorld, { closedAs, filedDaysAgo, ticked, besideOtherIssues = false }: ProposalSeed): Promise<void> {
   assert.ok(world.mockContext, 'mockContext must be initialised in a Before hook');
   const nominations = recordedNominations(world);
   const unknown = ticked.filter((name) => !nominations.some((nomination) => nomination.scenarioName === name));
@@ -83,14 +87,15 @@ async function seedProposal(world: RegressionWorld, { closedAs, filedDaysAgo, ti
     createdAt: filedAt,
     updatedAt: new Date().toISOString(),
   };
-  await world.mockContext.setState({ issues: { [String(SEEDED_PROPOSAL_NUMBER)]: proposal } });
+  const otherIssues = besideOtherIssues ? getMockServerState().issues : {};
+  await world.mockContext.setState({ issues: { ...otherIssues, [String(SEEDED_PROPOSAL_NUMBER)]: proposal } });
   seededProposals.set(world, SEEDED_PROPOSAL_NUMBER);
 }
 
-export function seedClosedProposal(world: RegressionWorld, closedAs: OwnerClose, offered: number, ticked: readonly string[]): Promise<void> {
+export function seedClosedProposal(world: RegressionWorld, closedAs: OwnerClose, offered: number, ticked: readonly string[], besideOtherIssues = false): Promise<void> {
   const nominations = recordedNominations(world).length;
   assert.strictEqual(nominations, offered, `Expected the target repository to hold the ${offered} nominated scenarios the proposal offers, but it holds ${nominations}`);
-  return seedProposal(world, { closedAs, filedDaysAgo: DECIDED_AFTER_DAYS, ticked });
+  return seedProposal(world, { closedAs, filedDaysAgo: DECIDED_AFTER_DAYS, ticked, besideOtherIssues });
 }
 
 export function seedProposalOpenFor(world: RegressionWorld, days: number): Promise<void> {
@@ -113,7 +118,7 @@ export async function runDecisionPass(world: RegressionWorld): Promise<string> {
 /** The shadow numbers an issue as it files it; the mock it is replayed against does not, so the number is read from the pass's line. */
 export function theFiledImplementationIssue(world: RegressionWorld): FiledImplementationIssue {
   const filed = filedIssues(world).filter((issue) => IMPLEMENTATION_TITLE.test(issue.title));
-  const numbers = cronOutputsOf(world).flatMap((output) => [...output.matchAll(FILED_IMPLEMENTATION_ISSUE)].map((match) => Number(match[1])));
+  const numbers = [...webhookOutputsOf(world), ...cronOutputsOf(world)].flatMap((output) => [...output.matchAll(FILED_IMPLEMENTATION_ISSUE)].map((match) => Number(match[1])));
   const titles = filedIssues(world).map((issue) => issue.title).join(', ') || 'none';
   assert.strictEqual(filed.length, 1, `Expected the cron to have filed exactly one implementation issue, but it filed ${filed.length}; the issues it filed: ${titles}`);
   assert.strictEqual(numbers.length, 1, `Expected the cron to have logged filing exactly one implementation issue, but it logged ${numbers.length}: ${numbers.join(', ')}`);
