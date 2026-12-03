@@ -1130,6 +1130,7 @@ adws/                   # ADW workflow system (GitContext and the forge provider
 │   │   ├── takeoverHandler.test.ts  # Unit tests for all takeoverHandler decision-tree branches
 │   │   ├── takeoverHandler.integration.test.ts  # Integration test for the abandoned takeover path
 │   │   ├── trigger_cron.test.ts
+│   │   ├── trigger_cron.overlappingTicks.test.ts  # A tick that starts while the previous one is still parked on a slow step: the per-tick cycle snapshot the cadence gates read
 │   │   ├── trigger_webhook.test.ts
 │   │   ├── triggerCronAwaitingMerge.test.ts
 │   │   ├── upgradeRedrive.test.ts
