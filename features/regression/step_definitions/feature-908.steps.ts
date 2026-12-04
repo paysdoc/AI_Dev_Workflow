@@ -1,9 +1,7 @@
 /**
  * §1-§3 (cron path) drive `handleRetryDirective` the way `trigger_cron.ts` does, with its
  * `spawnDetached` seam replaced by a recorder — no real orchestrator is ever launched from
- * that path. §4 (webhook) drives the real `dispatchWebhookEvent`, so its seeded top-level
- * state names a recording FIXTURE script (an absolute path) as its orchestrator, since that
- * path uses the real `spawnDetached` unchanged.
+ * that path.
  *
  * Comment posts reach `gh issue comment` (GraphQL, not the REST mock's HTTP surface), so this
  * file shadows `gh` on PATH exactly as feature-902-queue.steps.ts does, then replays the
@@ -18,24 +16,19 @@ import * as path from 'path';
 import { tmpdir } from 'os';
 import { execSync } from 'child_process';
 import { fileURLToPath } from 'url';
-import type * as http from 'http';
 
 import type { RegressionWorld } from '../../regression/step_definitions/world.ts';
 import { setupMockInfrastructure, teardownMockInfrastructure } from '../../../test/mocks/test-harness.ts';
 
-import { Platform, type RepoIdentifier, type BoundProviders } from '@paysdoc/devplatform';
+import { Platform, type RepoIdentifier } from '@paysdoc/devplatform';
 import type { LaunchBoundary } from '../../../adws/core/launchGitContext.ts';
 import { buildLaunchBoundary } from '../../../adws/core/launchGitContext.ts';
 import type { TargetRepoInfo } from '../../../adws/types/issueTypes.ts';
 import { buildCronTargetRepoArgs } from '../../../adws/triggers/cronRepoResolver.ts';
-import { AGENTS_STATE_DIR, PROBE_INTERVAL_CYCLES } from '../../../adws/core/config.ts';
+import { AGENTS_STATE_DIR } from '../../../adws/core/config.ts';
 import { AgentStateManager } from '../../../adws/core/agentState.ts';
-import { readPauseQueue, appendToPauseQueue, removeFromPauseQueue, PAUSE_QUEUE_PATH, type PausedWorkflow } from '../../../adws/core/pauseQueue.ts';
-import { scanPauseQueue } from '../../../adws/triggers/pauseQueueScanner.ts';
-import { scanningCronFor } from '../../regression/step_definitions/feature-902-queue.steps.ts';
+import { readPauseQueue, appendToPauseQueue, PAUSE_QUEUE_PATH, type PausedWorkflow } from '../../../adws/core/pauseQueue.ts';
 import { handleRetryDirective, buildRetryHandlerDeps } from '../../../adws/triggers/retryHandler.ts';
-import { dispatchWebhookEvent } from '../../../adws/triggers/trigger_webhook.ts';
-import { writeCronPid } from '../../../adws/triggers/cronProcessGuard.ts';
 import { getSpawnLockFilePath } from '../../../adws/triggers/spawnGate.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -326,58 +319,6 @@ Given(
   },
 );
 
-Given(
-  'the top-level state for adwId {string} records issue {int} at workflowStage {string} with no orchestrator script',
-  function (adwId: string, issueNumber: number, stage: string) {
-    s.usedAdwIds.add(adwId);
-    AgentStateManager.writeTopLevelState(adwId, {
-      adwId, issueNumber, workflowStage: stage,
-      repoIdentity: { owner: 'acme', repo: 'widgets' },
-    });
-  },
-);
-
-Given(
-  'the top-level state for adwId {string} records issue {int} at workflowStage {string} with a merge retry count of {int}',
-  function (adwId: string, issueNumber: number, stage: string, count: number) {
-    s.usedAdwIds.add(adwId);
-    AgentStateManager.writeTopLevelState(adwId, {
-      adwId, issueNumber, workflowStage: stage, mergeRetryCount: count,
-      repoIdentity: { owner: 'acme', repo: 'widgets' },
-    });
-  },
-);
-
-Given(
-  'the top-level state for adwId {string} records issue {int} at workflowStage {string} with a resume attempt count of {int}',
-  function (adwId: string, issueNumber: number, stage: string, count: number) {
-    s.usedAdwIds.add(adwId);
-    AgentStateManager.writeTopLevelState(adwId, {
-      adwId, issueNumber, workflowStage: stage, resumeAttempts: count,
-      repoIdentity: { owner: 'acme', repo: 'widgets' },
-    });
-  },
-);
-
-Given(
-  'the top-level state for adwId {string} records issue {int} at workflowStage {string} with a recording fixture as its orchestrator script',
-  function (adwId: string, issueNumber: number, stage: string) {
-    const seeded = seedFixture('webhook', issueNumber);
-    seeded.adwId = adwId;
-    s.webhookFixtures.set(issueNumber, seeded);
-    s.usedAdwIds.add(adwId);
-    s.usedIssueNumbers.add(issueNumber);
-    AgentStateManager.writeTopLevelState(adwId, {
-      adwId, issueNumber, workflowStage: stage, orchestratorScript: seeded.scriptPath,
-      repoIdentity: { owner: 'acme', repo: 'widgets' },
-    });
-  },
-);
-
-Given('the rate-limit pause queue holds no entry for adwId {string}', function (adwId: string) {
-  removeFromPauseQueue(adwId);
-});
-
 Given('the rate-limit pause queue holds an entry for adwId {string} on issue {int}', function (adwId: string, issueNumber: number) {
   const seeded = seedFixture('queue', issueNumber);
   seeded.adwId = adwId;
@@ -408,41 +349,9 @@ When('the cron handles the ## Retry directive on issue {int}', async function (i
   await replayGhCommentLog();
 });
 
-When('the pause-queue scanner then runs a probe cycle in which the rate limit has cleared', async function () {
-  // The Background's cron polls "acme/widgets" — the owner of every entry these rows seed.
-  await scanPauseQueue(PROBE_INTERVAL_CYCLES, () => ({ verdict: 'clear' }), { scanningCron: scanningCronFor('acme/widgets') });
-  await replayGhCommentLog();
-});
-
-Then('exactly one orchestrator was launched for issue {int}', function (issueNumber: number) {
-  assert.strictEqual(launchesForIssue(issueNumber), 1, `Expected exactly one launch for issue ${issueNumber}, recorded: ${JSON.stringify(s.recordedLaunches)}`);
-});
-
 Then('no orchestrator was launched for issue {int}', async function (issueNumber: number) {
   await waitBriefly();
   assert.strictEqual(launchesForIssue(issueNumber), 0, `Expected no launch for issue ${issueNumber}, recorded: ${JSON.stringify(s.recordedLaunches)}`);
-});
-
-Then(
-  'the orchestrator launched for issue {int} runs {string} under adwId {string}',
-  function (issueNumber: number, script: string, adwId: string) {
-    const call = s.recordedLaunches.find((l) => l.args[2] === String(issueNumber));
-    assert.ok(call, `Expected a recorded launch for issue ${issueNumber}`);
-    assert.strictEqual(call.args[1], script, `Expected script "${script}", got argv=${call.args.join(' ')}`);
-    assert.strictEqual(call.args[3], adwId, `Expected adwId "${adwId}", got argv=${call.args.join(' ')}`);
-  },
-);
-
-Then('the orchestrator launched for issue {int} targets the repository {string}', function (issueNumber: number, repoFullName: string) {
-  const call = s.recordedLaunches.find((l) => l.args[2] === String(issueNumber));
-  assert.ok(call, `Expected a recorded launch for issue ${issueNumber}`);
-  const idx = call.args.indexOf('--target-repo');
-  assert.ok(idx !== -1 && call.args[idx + 1] === repoFullName, `Expected --target-repo ${repoFullName}, got argv=${call.args.join(' ')}`);
-});
-
-Then('no entry for adwId {string} was added to the rate-limit pause queue', function (adwId: string) {
-  const entries = readPauseQueue();
-  assert.ok(!entries.some((e) => e.adwId === adwId), `Expected no queue entry for adwId ${adwId}`);
 });
 
 Then('the rate-limit pause queue no longer holds an entry for adwId {string}', function (adwId: string) {
@@ -455,95 +364,8 @@ Then('the rate-limit pause queue still holds the entry for adwId {string}', func
   assert.ok(entries.some((e) => e.adwId === adwId), `Expected a queue entry for adwId ${adwId}`);
 });
 
-Then('the pause-queue scanner relaunched nothing for issue {int}', function (issueNumber: number) {
-  assert.strictEqual(countFixtureInvocations(s.seededQueueEntries.get(issueNumber)), 0, `Expected the scanner not to have relaunched the fixture for issue ${issueNumber}`);
-});
-
-Then(
-  "the mock harness recorded zero comment posts on issue {int} in the cron host's own repository {string}",
-  function (this: RegressionWorld, issueNumber: number, repoFullName: string) {
-    const requests = this.getRecordedRequests();
-    const matches = requests.filter((r) => r.method === 'POST' && r.url.includes(`/repos/${repoFullName}/issues/${issueNumber}/comments`));
-    assert.strictEqual(matches.length, 0, `Expected zero comment posts on issue ${issueNumber} in ${repoFullName}, recorded ${matches.length}`);
-  },
-);
-
-Then('the Retry handling logged that issue {int} is paused_auth and left to the auth queue', function (issueNumber: number) {
-  const found = s.cronLogs.some((line) => line.includes(`#${issueNumber}`) && /paused_auth/.test(line) && /auth[- ]?queue/i.test(line));
-  assert.ok(found, `Expected a paused_auth/auth-queue log line for issue ${issueNumber}. Captured: ${s.cronLogs.join(' | ')}`);
-});
-
-Then('the top-level state for adwId {string} records a merge retry count of {int}', function (adwId: string, expected: number) {
-  const state = AgentStateManager.readTopLevelState(adwId);
-  assert.ok(state, `Expected top-level state for adwId ${adwId}`);
-  assert.strictEqual(state.mergeRetryCount, expected);
-});
-
 Then('the top-level state for adwId {string} records a resume attempt count of {int}', function (adwId: string, expected: number) {
   const state = AgentStateManager.readTopLevelState(adwId);
   assert.ok(state, `Expected top-level state for adwId ${adwId}`);
   assert.strictEqual(state.resumeAttempts, expected);
-});
-
-function fakeWebhookReq(event: string): http.IncomingMessage {
-  return { headers: { 'x-github-event': event } } as unknown as http.IncomingMessage;
-}
-
-interface CapturedResponse { statusCode?: number; body?: Record<string, unknown> }
-
-function fakeWebhookRes(): { res: http.ServerResponse; captured: CapturedResponse } {
-  const captured: CapturedResponse = {};
-  const res = {
-    writeHead(code: number) { captured.statusCode = code; return res; },
-    end(payload?: string) { if (payload) captured.body = JSON.parse(payload); },
-  } as unknown as http.ServerResponse;
-  return { res, captured };
-}
-
-function buildFakeWebhookBoundary(owner: string, repo: string, comments: { body: string }[]): LaunchBoundary {
-  const repoId: RepoIdentifier = { owner, repo, platform: Platform.GitHub };
-  const issueTracker = {
-    fetchComments: () => comments,
-    commentOnIssue: () => { /* not asserted on in this scenario */ },
-  };
-  const providers = { issueTracker, codeHost: {} } as unknown as BoundProviders;
-  return { gitContext: {}, repoId, providers } as unknown as LaunchBoundary;
-}
-
-When(
-  'the webhook receives a {string} comment on issue {int} from the repository {string}',
-  function (commentText: string, issueNumber: number, repoFullName: string) {
-    const [owner, repo] = repoFullName.split('/');
-    writeCronPid(repoFullName, process.pid);
-
-    const comments = s.seededComments.get(issueNumber) ?? [];
-    const boundary = buildFakeWebhookBoundary(owner, repo, comments);
-
-    const payload = {
-      action: 'created',
-      repository: { full_name: repoFullName, clone_url: `https://example.invalid/${repoFullName}.git` },
-      issue: { number: issueNumber, body: '' },
-      comment: { body: commentText },
-    };
-    const rawBody = Buffer.from(JSON.stringify(payload));
-    const { res } = fakeWebhookRes();
-    const req = fakeWebhookReq('issue_comment');
-
-    dispatchWebhookEvent(req, res, rawBody, () => boundary);
-  },
-);
-
-Then('no orchestrator was launched for issue {int} without the target repository {string}', async function (issueNumber: number, repoFullName: string) {
-  await waitBriefly();
-  const seeded = s.webhookFixtures.get(issueNumber);
-  if (!seeded || !fs.existsSync(seeded.invocationLogPath)) return;
-  const lines = fs.readFileSync(seeded.invocationLogPath, 'utf-8').trim().split('\n').filter(Boolean);
-  for (const line of lines) {
-    const parsed = JSON.parse(line) as { argv: string[] };
-    const idx = parsed.argv.indexOf('--target-repo');
-    assert.ok(
-      idx !== -1 && parsed.argv[idx + 1] === repoFullName,
-      `Expected every launch for issue ${issueNumber} to carry --target-repo ${repoFullName}, got argv=${parsed.argv.join(' ')}`,
-    );
-  }
 });

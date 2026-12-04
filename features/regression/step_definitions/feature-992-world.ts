@@ -21,16 +21,12 @@ export interface State992 {
   adwFiles: AdwFiles | null;
   /** The log the scenario's dev server writes: the stand-in's, or the one a fresh repository's server was told to write. */
   devServerLog: string | null;
-  /** The files of the repository's own (by path, with their content) that its default branch holds. */
-  ownFiles: Readonly<Record<string, string>>;
   /** The port the scenario test phase was given for the dev server, once it has run. */
   port: number | null;
-  /** A copy of the framework's hashed files, which a scenario changes to see what the content hash does. */
-  fixtureFramework: string | null;
 }
 
 function freshState(): State992 {
-  return { adwFiles: null, devServerLog: null, ownFiles: {}, port: null, fixtureFramework: null };
+  return { adwFiles: null, devServerLog: null, port: null };
 }
 
 export const s: State992 = freshState();

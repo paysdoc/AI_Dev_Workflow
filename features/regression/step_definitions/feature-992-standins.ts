@@ -2,7 +2,7 @@
  * Stand-ins for `npm`, `npx`, a scenario command and a dev server, which lead `PATH` while the code under test runs, so
  * that no scenario but the fresh-repository one reaches the npm registry or downloads a browser. Each run of `npm`, `npx`
  * or the scenario command appends what it was given (argv, working directory, the `ADW_` variables, the packages the
- * `package.json` beside it names) to one file, which the scenarios read back. No hooks and no steps: any step file may import it.
+ * `package.json` beside it names) to one file. No hooks and no steps: any step file may import it.
  */
 
 import * as fs from 'fs';
@@ -48,24 +48,6 @@ export interface StandIns {
   readonly callsFile: string;
   readonly serverLog: string;
   readonly serverScript: string;
-  readonly scenarioCommand: string;
-}
-
-/** One run of `npm`, `npx` or the scenario command. */
-export interface RecordedCall {
-  readonly tool: 'npm' | 'npx' | 'scenario-command';
-  readonly argv: readonly string[];
-  readonly cwd: string;
-  readonly env: Readonly<Record<string, string>>;
-  /** The packages the `package.json` in the working directory named when the run started. */
-  readonly packages: readonly string[];
-  readonly tag?: string;
-  /** What the dev server answered the stand-in `npx playwright test` before and after it held; absent when no address was given. */
-  readonly probes?: readonly { readonly phase: 'start' | 'end'; readonly status: number | null }[];
-  /** When the run finished, in milliseconds since the epoch. */
-  readonly at?: number;
-  /** Whether the scenarios of the tag passed, as the stand-in `npx playwright test` reported them. */
-  readonly passed?: boolean;
 }
 
 /** Which `npm` and `npx` the code under test finds: the stand-ins, unless the fresh-repository scenario asked for the real ones. */
@@ -88,7 +70,6 @@ function createStandIns(): StandIns {
     callsFile: path.join(rootDir, 'calls.jsonl'),
     serverLog: path.join(rootDir, 'dev-server.log'),
     serverScript: path.join(rootDir, 'dev-server.cjs'),
-    scenarioCommand: path.join(binDir, 'scenario-command'),
   };
 }
 
@@ -161,22 +142,9 @@ export function withRealToolchain<T>(run: () => Promise<T>): Promise<T> {
   return withoutNodeOptions(run);
 }
 
-export function recordedCalls(): RecordedCall[] {
-  if (!current || !fs.existsSync(current.callsFile)) return [];
-  return fs.readFileSync(current.callsFile, 'utf-8').split('\n').filter(Boolean).map(line => JSON.parse(line) as RecordedCall);
-}
-
 /** What the stand-in dev server logged: `listening <port>`, `GET <path>` for each request, `stopped`. */
 export function devServerLog(logFile: string = standIns().serverLog): string[] {
   return fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf-8').split('\n').filter(Boolean) : [];
-}
-
-export function commandLine(call: RecordedCall): string {
-  return [call.tool, ...call.argv].join(' ');
-}
-
-export function realPath(directory: string): string {
-  return fs.realpathSync(directory);
 }
 
 /** The upgrade's sync of ADW's Playwright project, run as the scenario's toolchain says: under the stand-ins, or with the real `npm`. */

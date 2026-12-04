@@ -34,12 +34,10 @@ export interface Workflow {
 
 export interface State1100 {
   workflow: Workflow | null;
-  /** The commit a step landed on the base branch, which the resolution's merge commit must then hold. */
-  landedCommit: string | null;
 }
 
 function freshState(): State1100 {
-  return { workflow: null, landedCommit: null };
+  return { workflow: null };
 }
 
 export const s: State1100 = freshState();

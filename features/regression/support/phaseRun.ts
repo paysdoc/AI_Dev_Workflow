@@ -1,5 +1,5 @@
 /**
- * Runs a phase, or an orchestrator's lifecycle, of the production code in-process for a surface row,
+ * Runs a phase of the production code in-process for a surface row,
  * against the mock forge, the fixture worktree G11 made and the Claude CLI stub. The phase runs
  * under the name the production orchestrator passes to `runPhase`, so the stage artefacts are the
  * production ones.
@@ -9,17 +9,12 @@ import { copyFileSync } from 'fs';
 import { join } from 'path';
 
 import type { PhaseCostRecord } from '../../../adws/cost/index.ts';
-import { OrchestratorId } from '../../../adws/core/index.ts';
 import type { RecoveryState } from '../../../adws/types/workflowTypes.ts';
 import { CostTracker, runPhase } from '../../../adws/core/phaseRunner.ts';
-import { readSpawnLockRecord } from '../../../adws/triggers/spawnGate.ts';
-import { executeDepauditSetup } from '../../../adws/phases/depauditSetup.ts';
-import { runWithOrchestratorLifecycle } from '../../../adws/phases/orchestratorLock.ts';
-import { resolveWorkflowRepoId } from '../../../adws/phases/workflowRepoIdentity.ts';
 import type { WorkflowConfig } from '../../../adws/phases/workflowInit.ts';
-import type { DepauditOutcome, LifecycleOutcome, PhaseOutcome, RecordedExec, RegressionWorld } from '../step_definitions/world.ts';
+import type { PhaseOutcome, RegressionWorld } from '../step_definitions/world.ts';
 import { pointClaudeCodeAtStub } from './claudeCliStub.ts';
-import { buildConfigFor, buildPhaseConfig, phaseDefinition, type PhaseDefinition } from './phaseConfig.ts';
+import { buildPhaseConfig, phaseDefinition, type PhaseDefinition } from './phaseConfig.ts';
 
 export { SURFACE_REPO } from './mockForgeProviders.ts';
 export { buildPhaseConfig } from './phaseConfig.ts';
@@ -115,42 +110,4 @@ export async function runSurfacePhase(
   recoveryState?: RecoveryState,
 ): Promise<PhaseOutcome> {
   return runDefinedPhase(world, adwId, orchestrator, phase, phaseDefinition(orchestrator, phase), recoveryState);
-}
-
-export async function runSurfaceLifecycle(world: RegressionWorld, adwId: string, orchestrator: string): Promise<LifecycleOutcome> {
-  const config = buildPhaseConfig(world, adwId, orchestrator);
-  let ran = false;
-  let lockHolderPid: number | null = null;
-
-  const { value, error, exitCode } = await withExitTrap(() =>
-    runWithOrchestratorLifecycle(config, async () => {
-      ran = true;
-      lockHolderPid = readSpawnLockRecord(resolveWorkflowRepoId(config), config.issueNumber)?.pid ?? null;
-    }),
-  );
-  return { adwId, orchestrator, issueNumber: config.issueNumber, returned: value, ran, lockHolderPid, error, exitCode };
-}
-
-/** No orchestrator runs the setup. `init-orchestrator` is the id the deleted adwInit ran it under. */
-const DEPAUDIT_SETUP_LAUNCH = { id: OrchestratorId.Init, issueType: '/adw_init' } as const;
-
-/** The setup returns a `DepauditSetupResult`, not a `PhaseResult`, and runs no agent, so it goes through its `deps` seam rather than `runPhase`. */
-export async function runSurfaceDepauditSetup(world: RegressionWorld, adwId: string): Promise<DepauditOutcome> {
-  const config = buildConfigFor(world, adwId, DEPAUDIT_SETUP_LAUNCH);
-  const execCalls: RecordedExec[] = [];
-
-  try {
-    const result = await executeDepauditSetup(config, {
-      // Runs nothing: the real depaudit binary would reach the network.
-      execWithRetry: (command, options) => {
-        execCalls.push({ command, cwd: String(options?.cwd ?? '') });
-        return '';
-      },
-      getEnv: (name) => `surface-${name.toLowerCase()}`,
-      codeHost: config.repoContext?.codeHost,
-    });
-    return { adwId, execCalls, result };
-  } catch (error) {
-    return { adwId, execCalls, error };
-  }
 }

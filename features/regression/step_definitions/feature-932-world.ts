@@ -224,8 +224,3 @@ export function resetLocalState(): void {
   s.cronTargetReposDir = '';
   s.forgeRefusesLabels = false;
 }
-
-/** Well before GRACE_PERIOD_MS, or the cron's filter drops every issue as `grace_period`. */
-export function staleTimestamp(): string {
-  return new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-}

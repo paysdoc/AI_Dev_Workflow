@@ -21,10 +21,6 @@ import {
   waitFor,
 } from '../../regression/step_definitions/feature-932-world.ts';
 
-Then('no ADW run was started for issue {int}', function (issueNumber: number) {
-  assert.deepStrictEqual(launchesFor(issueNumber), [], `Expected no ADW run for issue ${issueNumber}, recorded: ${describeLaunches()}`);
-});
-
 Then('exactly one ADW run was started for issue {int}', async function (issueNumber: number) {
   await waitFor(() => launchesFor(issueNumber).length > 0, LAUNCH_WAIT_MS, `an ADW run for issue ${issueNumber}`);
   assert.strictEqual(launchesFor(issueNumber).length, 1, `Expected exactly one ADW run for issue ${issueNumber}, recorded: ${describeLaunches()}`);
@@ -38,10 +34,6 @@ Then('the ADW run started for issue {int} runs the orchestrator {string}', funct
 
 Then('the issue classifier was not consulted for issue {int}', function (issueNumber: number) {
   assert.ok(!classifierConsulted(issueNumber), `Expected the issue classifier not to be consulted for issue ${issueNumber}`);
-});
-
-Then('the issue classifier was consulted for issue {int}', async function (issueNumber: number) {
-  await waitFor(() => classifierConsulted(issueNumber), LAUNCH_WAIT_MS, `the issue classifier to be consulted for issue ${issueNumber}`);
 });
 
 Given('the forge refuses to create labels', function () {

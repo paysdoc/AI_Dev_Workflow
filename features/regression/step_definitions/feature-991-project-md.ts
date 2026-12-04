@@ -10,10 +10,6 @@ export function assertProjectMdFile(file: string): void {
   assert.strictEqual(file, PROJECT_MD, `The scenarios describe a repository in "${PROJECT_MD}"`);
 }
 
-export function assertApplicationTypeSection(section: string): void {
-  assert.strictEqual(section, APPLICATION_TYPE_SECTION, `The section the scenarios leave out is "${APPLICATION_TYPE_SECTION}"`);
-}
-
 /** A project description as `adw_init` writes one: the application type section is there only when a type is given. */
 export function projectMd(applicationType: string | null): string {
   const sections = [

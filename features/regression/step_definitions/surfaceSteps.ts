@@ -3,12 +3,10 @@
 
 import { Given, Then, When } from '@cucumber/cucumber';
 import assert from 'assert';
-import { isProcessLive } from '../../../adws/core/processLiveness.ts';
 import type { ScenarioProofResult } from '../../../adws/phases/scenarioProof.ts';
-import { readSpawnLockRecord } from '../../../adws/triggers/spawnGate.ts';
 import { commitFileOnBranch } from '../support/fixtureWorktree.ts';
-import { SURFACE_REPO, runSurfaceDepauditSetup, runSurfaceLifecycle, runSurfacePhase } from '../support/phaseRun.ts';
-import type { LifecycleOutcome, PhaseOutcome, RegressionWorld } from './world.ts';
+import { SURFACE_REPO, runSurfacePhase } from '../support/phaseRun.ts';
+import type { PhaseOutcome, RegressionWorld } from './world.ts';
 
 function describeEnd({ resolved, error, exitCode }: PhaseOutcome): string {
   if (resolved) return 'resolved';
@@ -44,12 +42,6 @@ function heldTags({ tagResults }: ScenarioProofResult): string {
   return tagResults.map(({ resolvedTag }) => resolvedTag).join(', ');
 }
 
-function requireLifecycleOutcome(world: RegressionWorld): LifecycleOutcome {
-  const { lifecycleOutcome } = world;
-  assert.ok(lifecycleOutcome, 'Expected an orchestrator lifecycle to have been run first');
-  return lifecycleOutcome;
-}
-
 function commentBodyContains(requestBody: string, text: string): boolean {
   try {
     const { body } = JSON.parse(requestBody) as { body?: unknown };
@@ -63,20 +55,6 @@ When(
   'the {string} phase of the {string} orchestrator runs for adwId {string}',
   async function (this: RegressionWorld, phase: string, orchestrator: string, adwId: string) {
     this.phaseOutcome = await runSurfacePhase(this, adwId, orchestrator, phase);
-  },
-);
-
-When(
-  "the {string} orchestrator's lifecycle runs for adwId {string}",
-  async function (this: RegressionWorld, orchestrator: string, adwId: string) {
-    this.lifecycleOutcome = await runSurfaceLifecycle(this, adwId, orchestrator);
-  },
-);
-
-When(
-  'the dependency-audit setup runs for adwId {string} on a host whose environment sets every secret it propagates',
-  async function (this: RegressionWorld, adwId: string) {
-    this.depauditOutcome = await runSurfaceDepauditSetup(this, adwId);
   },
 );
 
@@ -109,25 +87,6 @@ Given(
         '',
       ].join('\n'),
       `scenarios: add the scenarios for issue ${issueNumber}`,
-    );
-  },
-);
-
-// The fixture's .adw/scenarios.md names no step definition directory or BDD framework, so the proof looks for .ts files under the default one.
-Given(
-  'the worktree for adwId {string} has step definitions committed on its branch',
-  function (this: RegressionWorld, adwId: string) {
-    commitFileOnBranch(
-      requireWorktree(this, adwId),
-      'features/step_definitions/surface.steps.ts',
-      [
-        "import { Given, Then } from '@cucumber/cucumber';",
-        '',
-        "Given('the surface fixture is running', function () {});",
-        "Then('the surface fixture answers', function () {});",
-        '',
-      ].join('\n'),
-      'step definitions: add the surface step definitions',
     );
   },
 );
@@ -176,11 +135,6 @@ Then('the {string} phase run failed with an error that names {string}', function
   assert.ok(message.includes(text), `${expectation} ${describeEnd(outcome)}`);
 });
 
-Then('the scenario proof ran no tag', function (this: RegressionWorld) {
-  const proof = requireScenarioProof(this);
-  assert.strictEqual(proof.tagResults.length, 0, `Expected the scenario proof to run no tag, but it holds a result for: ${heldTags(proof)}`);
-});
-
 Then('the scenario proof records a blocker failure for the tag {string}', function (this: RegressionWorld, tag: string) {
   const proof = requireScenarioProof(this);
   const result = proof.tagResults.find(({ resolvedTag }) => resolvedTag === tag);
@@ -190,30 +144,6 @@ Then('the scenario proof records a blocker failure for the tag {string}', functi
   assert.strictEqual(result.skipped, false, `Expected ${tag} to have run, but it was skipped`);
   assert.strictEqual(result.passed, false, `Expected ${tag} to have failed, but it passed`);
   assert.ok(proof.hasBlockerFailures, `Expected the scenario proof to record blocker failures for ${tag}, but it records none`);
-});
-
-Then('the spawn-gate lock for issue {int} was held by the orchestrator while its lifecycle ran', function (this: RegressionWorld, issueNumber: number) {
-  const outcome = requireLifecycleOutcome(this);
-  assert.strictEqual(outcome.issueNumber, issueNumber, `Expected the lifecycle that ran to be for issue ${issueNumber}, but it was for issue ${outcome.issueNumber}`);
-  assert.strictEqual(outcome.returned, true, `Expected the lifecycle to run the workflow and return true, but it returned ${String(outcome.returned)} (error: ${String(outcome.error)}, exit code: ${String(outcome.exitCode)})`);
-  assert.ok(outcome.ran, 'Expected the workflow to have run under the lifecycle');
-  assert.strictEqual(outcome.lockHolderPid, process.pid, `Expected the orchestrator (pid ${process.pid}) to hold the lock while the workflow ran, but its holder was ${String(outcome.lockHolderPid)}`);
-});
-
-Then("the orchestrator's lifecycle for adwId {string} did not run the workflow", function (this: RegressionWorld, adwId: string) {
-  const outcome = requireLifecycleOutcome(this);
-  assert.strictEqual(outcome.adwId, adwId, `Expected the lifecycle that ran to be for adwId "${adwId}", but it was for "${outcome.adwId}"`);
-  assert.strictEqual(outcome.ran, false, 'Expected the workflow not to have run under the lifecycle');
-  assert.strictEqual(outcome.returned, false, `Expected the lifecycle to return false, but it returned ${String(outcome.returned)}`);
-  assert.strictEqual(outcome.error, undefined, `Expected the lifecycle to end without an error, but it failed with ${String(outcome.error)}`);
-  assert.strictEqual(outcome.exitCode, undefined, `Expected the lifecycle not to end the process, but it exited with code ${String(outcome.exitCode)}`);
-});
-
-Then('the spawn-gate lock for issue {int} is still held by the other live process', function (this: RegressionWorld, issueNumber: number) {
-  const record = readSpawnLockRecord(SURFACE_REPO, issueNumber);
-  assert.ok(record, `Expected a spawn-gate lock for issue ${issueNumber} to be held, but there is none`);
-  assert.notStrictEqual(record.pid, process.pid, `Expected the lock for issue ${issueNumber} to be held by another process, but this one holds it`);
-  assert.ok(isProcessLive(record.pid, record.pidStartedAt), `Expected pid ${record.pid}, which holds the lock for issue ${issueNumber}, to be live`);
 });
 
 Then(
@@ -227,40 +157,12 @@ Then(
 );
 
 Then(
-  'the dependency-audit setup ran the command {string} in the worktree for adwId {string}',
-  function (this: RegressionWorld, command: string, adwId: string) {
-    const { depauditOutcome: outcome } = this;
-    assert.ok(outcome, 'Expected the dependency-audit setup to have been run first');
-    assert.strictEqual(outcome.adwId, adwId, `Expected the setup that ran to be for adwId "${adwId}", but it was for "${outcome.adwId}"`);
-    assert.strictEqual(outcome.error, undefined, `Expected the setup to finish, but it failed with ${String(outcome.error)}`);
-    assert.ok(outcome.result, 'Expected the setup to return its result');
-
-    const worktreePath = this.worktreePaths.get(adwId);
-    assert.ok(worktreePath, `No worktree is registered for adwId "${adwId}": G11 must initialise it first`);
-    const ran = outcome.execCalls.some((call) => call.command === command && call.cwd === worktreePath);
-    assert.ok(ran, `Expected the setup to run "${command}" in ${worktreePath}, but it ran: ${outcome.execCalls.map((call) => `"${call.command}" in ${call.cwd}`).join('; ') || 'nothing'}`);
-  },
-);
-
-Then(
   'the mock GitHub API recorded a comment on pull request {int} containing the text {string}',
   function (this: RegressionWorld, prNumber: number, text: string) {
     const posts = this.getRecordedRequests().filter((request) => request.method === 'POST' && request.url.includes(`/issues/${prNumber}/comments`));
     assert.ok(
       posts.some((request) => commentBodyContains(request.body, text)),
       `Expected a comment on pull request ${prNumber} containing "${text}", but recorded ${posts.length} comment post(s) for it`,
-    );
-  },
-);
-
-Then(
-  'the mock GitHub API recorded the Actions secret {string} set on the repository {string}',
-  function (this: RegressionWorld, secretName: string, repoFullName: string) {
-    const expectedUrl = `/repos/${repoFullName}/actions/secrets/${secretName}`;
-    const puts = this.getRecordedRequests().filter((request) => request.method === 'PUT');
-    assert.ok(
-      puts.some((request) => request.url === expectedUrl),
-      `Expected a PUT to ${expectedUrl}, but the recorded PUTs are: ${puts.map((request) => request.url).join(', ') || 'none'}`,
     );
   },
 );
