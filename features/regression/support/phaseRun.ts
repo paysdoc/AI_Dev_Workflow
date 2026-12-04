@@ -19,7 +19,7 @@ import { resolveWorkflowRepoId } from '../../../adws/phases/workflowRepoIdentity
 import type { WorkflowConfig } from '../../../adws/phases/workflowInit.ts';
 import type { DepauditOutcome, LifecycleOutcome, PhaseOutcome, RecordedExec, RegressionWorld } from '../step_definitions/world.ts';
 import { pointClaudeCodeAtStub } from './claudeCliStub.ts';
-import { DIRECT_PHASE_ORCHESTRATOR, buildConfigFor, buildPhaseConfig, directPhaseDefinition, phaseDefinition, type PhaseDefinition } from './phaseConfig.ts';
+import { buildConfigFor, buildPhaseConfig, phaseDefinition, type PhaseDefinition } from './phaseConfig.ts';
 
 export { SURFACE_REPO } from './mockForgeProviders.ts';
 export { buildPhaseConfig } from './phaseConfig.ts';
@@ -115,10 +115,6 @@ export async function runSurfacePhase(
   recoveryState?: RecoveryState,
 ): Promise<PhaseOutcome> {
   return runDefinedPhase(world, adwId, orchestrator, phase, phaseDefinition(orchestrator, phase), recoveryState);
-}
-
-export async function runDirectSurfacePhase(world: RegressionWorld, adwId: string, phase: string, recoveryState?: RecoveryState): Promise<PhaseOutcome> {
-  return runDefinedPhase(world, adwId, DIRECT_PHASE_ORCHESTRATOR, phase, directPhaseDefinition(phase), recoveryState);
 }
 
 export async function runSurfaceLifecycle(world: RegressionWorld, adwId: string, orchestrator: string): Promise<LifecycleOutcome> {

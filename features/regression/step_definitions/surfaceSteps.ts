@@ -7,7 +7,7 @@ import { isProcessLive } from '../../../adws/core/processLiveness.ts';
 import type { ScenarioProofResult } from '../../../adws/phases/scenarioProof.ts';
 import { readSpawnLockRecord } from '../../../adws/triggers/spawnGate.ts';
 import { commitFileOnBranch } from '../support/fixtureWorktree.ts';
-import { SURFACE_REPO, runDirectSurfacePhase, runSurfaceDepauditSetup, runSurfaceLifecycle, runSurfacePhase } from '../support/phaseRun.ts';
+import { SURFACE_REPO, runSurfaceDepauditSetup, runSurfaceLifecycle, runSurfacePhase } from '../support/phaseRun.ts';
 import type { LifecycleOutcome, PhaseOutcome, RegressionWorld } from './world.ts';
 
 function describeEnd({ resolved, error, exitCode }: PhaseOutcome): string {
@@ -63,13 +63,6 @@ When(
   'the {string} phase of the {string} orchestrator runs for adwId {string}',
   async function (this: RegressionWorld, phase: string, orchestrator: string, adwId: string) {
     this.phaseOutcome = await runSurfacePhase(this, adwId, orchestrator, phase);
-  },
-);
-
-When(
-  'the {string} phase, which no orchestrator runs, is driven directly for adwId {string}',
-  async function (this: RegressionWorld, phase: string, adwId: string) {
-    this.phaseOutcome = await runDirectSurfacePhase(this, adwId, phase);
   },
 );
 
