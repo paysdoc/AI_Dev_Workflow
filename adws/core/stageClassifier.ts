@@ -86,10 +86,6 @@ export function classifyStage(stage: WorkflowStage): StageClass {
     case 'compaction_recovery':
     case 'test_compaction_recovery':
     case 'plan_validating':
-    case 'plan_validated':
-    case 'plan_resolving':
-    case 'plan_resolved':
-    case 'plan_validation_failed':
     case 'plan_aligning':
     case 'plan_aligned':
     case 'install_completed':

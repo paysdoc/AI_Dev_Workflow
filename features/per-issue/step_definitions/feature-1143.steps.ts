@@ -11,7 +11,7 @@ import { Given, Then, When } from '@cucumber/cucumber';
 import assert from 'assert';
 
 import type { RegressionWorld } from '../../regression/step_definitions/world.ts';
-import { emptyIssueQueue, filedIssueNumber, filedIssues, labelsOf, outputTail, runCronWithSweepDue, type FiledIssue } from './feature-1142-cron.ts';
+import { emptyIssueQueue, filedIssueNumber, filedIssues, labelsOf, outputTail, runCronWithSweepDue, type FiledIssue } from '../../regression/step_definitions/feature-1142-cron.ts';
 import { configureJvmTarget, declarationLineOf, defineJvmStep, useStepInRegressionSuite } from './feature-1143-target.ts';
 
 const CRON_STEP_TIMEOUT_MS = 180_000;

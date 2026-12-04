@@ -1,5 +1,5 @@
 /**
- * The target repository the scenarios of feature-1142.feature sweep: the cli-tool workspace, given the scenario configuration,
+ * The target repository a scenario runs the cron against: the cli-tool workspace, given the scenario configuration,
  * feature files and step definition files the Givens describe. Every file is committed on `main`, with `origin/main` following
  * it, because the sweep reads a fresh checkout of `origin/main` and nothing else.
  *
@@ -12,9 +12,9 @@ import assert from 'assert';
 import { basename, posix } from 'path';
 
 import { REPO_ROOT } from '../../../adws/core/environment.ts';
-import { commitOnDefaultBranch } from '../../regression/support/fixtureTargetRepo.ts';
-import { ensureTargetWorkspace } from '../../regression/support/subprocessHarness.ts';
-import type { RegressionWorld } from '../../regression/step_definitions/world.ts';
+import { commitOnDefaultBranch } from '../support/fixtureTargetRepo.ts';
+import { ensureTargetWorkspace } from '../support/subprocessHarness.ts';
+import type { RegressionWorld } from './world.ts';
 
 export const CUCUMBER_JS = 'cucumber-js';
 const NOMINATION_TAG = '@nominated';

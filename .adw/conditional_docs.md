@@ -258,9 +258,10 @@
     - When the Background phrase G18 `the ADW codebase is checked out` is undefined or ambiguous, or a `.feature` file sits outside the `cucumber.js` paths and never runs
     - When working on the promoted envelope conformance scenario (`features/regression/envelope/feature-909.feature`, `@envelope-conformance`), its step definitions (`feature-909.steps.ts`, `feature-909-tooling.steps.ts`), or detector parity between the real rate-limit capture and the Claude CLI stub
     - When working on the promoted planner scenario (`features/regression/planner/feature-1104.feature`, `@framework-planning-commands`): the planner running the framework checkout's planning command from the worktree copy for a behaviour-preserving port, the stand-in Claude CLI (`feature-1104-cli.ts`), or the `feature-995-prompt.ts` closure
+    - When working on the promoted Promotion Proposal scenarios (`features/regression/promotion/feature-1145.feature`, `feature-1146.feature`, `@promotion-proposal-opt-out`, `@promotion-decision-once`): the cron's weekly proposal filed `adw:none` with no orchestrator launched past the grace period, the decision pass acting once across a cron restart, their step definitions (`feature-1145.steps.ts`, `feature-1146.steps.ts`) and helpers (`feature-1142-cron.ts`, `feature-1142-target.ts`, `feature-1145-proposal.ts`, `feature-1146-decision.ts`, `feature-1173-webhook.ts`) shared with per-issue step files, or vocabulary phrases G-NP/W-NP/T-NP
     - When a promotion issue lists fewer step-def sources than the feature needs (sibling `feature-N-*.steps.ts` imports) and a Cucumber load fails with a dangling import
     - When working on the promoted `## Retry` directive scenario (`features/regression/retry-directive/feature-908.feature`, `@retry-directive`: `## Retry` removing only its own workflow's pause-queue entry) or its step definitions (`feature-908.steps.ts`)
-    - When working on the regression scenario of a resumed workflow whose plan went with its removed worktree (`features/regression/resume/feature-1078.feature`, `@plan-lost-on-resume`): its step definitions (`features/regression/step_definitions/feature-1078.steps.ts`, vocabulary phrases W-PL1 and T-PL1), the `adw-sdlc-paused-at-build.json` manifest that pauses the SDLC run at its build, or the optional recovery-state parameter of `runSurfacePhase`/`runDirectSurfacePhase`
+    - When working on the regression scenario of a resumed workflow whose plan went with its removed worktree (`features/regression/resume/feature-1078.feature`, `@plan-lost-on-resume`): its step definitions (`features/regression/step_definitions/feature-1078.steps.ts`, vocabulary phrases W-PL1 and T-PL1), the `adw-sdlc-paused-at-build.json` manifest that pauses the SDLC run at its build, or the optional recovery-state parameter of `runSurfacePhase`
     - When working on the pause-queue harness step definitions (`feature-902.steps.ts`, `feature-902-queue.steps.ts`, `feature-911.steps.ts`, `realCronProcess.ts`), the promoted pause-queue ownership scenarios (`features/regression/pause-queue/feature-911.feature`, `@pause-queue-ownership`), or the codebase backstop steps (`codebaseBackstopSteps.ts`: type-check, git/gh guard)
     - When working on the promoted web-repository Playwright-project scenarios (`features/regression/playwright/feature-992.feature`, `@web-playwright-project`), their step-definition closure (`feature-992-*.ts`, `feature-929-*`, `feature-931.steps.ts`, `feature-988-*`, `feature-991-*`), or the per-issue features that import that harness from `features/regression/step_definitions/`
     - When working on the promoted `mobile:kotlincm` descriptor scenario (`features/regression/mobile/feature-1044.feature`, `@kotlincm-descriptors`): the Gradle baseline gate letting the bootstrap issue through, its step-definition closure (`feature-1044-*`, `feature-990-*`, `feature-962-*`), or the `(@kotlincm-descriptors)` vocabulary section
@@ -290,18 +291,16 @@
     - adws/phases/planPhase.ts
     - adws/phases/__tests__/planPhaseCommit.test.ts
     - adws/phases/__tests__/planPhaseResume.test.ts
-    - adws/phases/planValidationPhase.ts
-    - adws/phases/__tests__/planValidationPhase.test.ts
     - adws/phases/lostPlanGate.ts
     - adws/phases/__tests__/lostPlanGate.test.ts
     - adws/phases/installPhase.ts
     - adws/phases/alignmentPhase.ts
   - Conditions:
-    - When working on build, plan, plan-validation, install, or alignment phases in `adws/phases/`
+    - When working on build, plan, install, or alignment phases in `adws/phases/` (plan-scenario reconciliation is the single-pass alignment phase; there is no separate plan-validation phase)
     - When working on build continuation / resume-in-place (`buildContinuationPrompt`, `buildResumeInPlacePrompt`, `shouldResumeBuildInPlace`) from previously committed state
     - When a build never ends after the plan is done, or working on the `BUILD_COMPLETE` completion signal (`reportsBuildComplete`, the continuation prompt's `## Completion Check`, `## Scope` and `## Verification` sections, the prompt scope blocks pinned by `buildPromptsScope.test.ts`, a stopped agent that reported completion)
     - When working on the plan phase leaving the plan uncommitted in the worktree (`planPhaseCommit.test.ts`), or troubleshooting a plan that reached a commit
-    - When a resumed workflow parks as `worktree_lost` because its plan went with a removed worktree (`parkIfPlanLost`, `planCreatedByEarlierRun`), or the planner must not run again on resume
+    - When a resumed workflow parks as `worktree_lost` because its plan went with a removed worktree (`parkIfPlanLost`, `planCreatedByEarlierRun`), or the planner must not run again on resume, or the `PlanReadingPhase` (`'plan' | 'build'`) passed to `parkIfPlanLost`
   - Decisions:
     - 0023
     - 0024
@@ -447,6 +446,7 @@
     - adws/core/resumePolicy.ts
     - adws/core/__tests__/resumePolicy.test.ts
     - adws/triggers/__tests__/retryHandler.test.ts
+    - adws/triggers/__tests__/trigger_webhook.test.ts
     - adws/phases/sdlcReviewHandoff.ts
   - Conditions:
     - When working on orchestrator takeover, cross-trigger concurrency guards, spawn gating, pause queue scanning, or merge dispatch gating
@@ -456,6 +456,7 @@
     - When working on the pause-queue resume path (`pauseQueueResume.ts`) — `resumeWorkflow` removes the queue entry before spawning the orchestrator (remove-before-spawn) and re-appends it with a strike via `appendToPauseQueue` if the spawn fails inside its readiness window
     - When working on the exhaustive workflow-stage classifier, the bounded resume-cap policy, the `## Retry` directive handler, or `review_failed`/SDLC review-handoff recovery
     - When a `starting` orchestrator is deferred, taken over, or reset, when a spawn lock held by the cron's own pid blocks an orchestrator, or `evaluateCandidate` leaks its lock on a throw
+    - When a `## Retry` relaunch runs against the wrong repository, or when `buildRetryHandlerDeps(boundary, targetRepoArgs)` forwarding of `--target-repo`/`--clone-url` (including the webhook's `webhookTargetRepoArgs`) into the orchestrator launch argv is being changed or tested
   - Decisions:
     - 0012
     - 0025
@@ -603,7 +604,6 @@
     - .claude/commands/resolve_conflict.md
     - .claude/commands/resolve_failed_scenario.md
     - .claude/commands/resolve_failed_test.md
-    - .claude/commands/resolve_plan_scenarios.md
     - .claude/commands/review.md
     - .claude/commands/scenario_writer.md
     - .claude/commands/test.md
@@ -1081,10 +1081,9 @@
     - adws/agents/diffEvaluatorAgent.ts
     - adws/agents/patchAgent.ts
     - adws/agents/refactorAgent.ts
-    - adws/agents/resolutionAgent.ts
     - adws/agents/validationAgent.ts
   - Conditions:
-    - When working on review, diff evaluation, patch, refactor, resolution, or validation agents in `adws/agents/`
+    - When working on review, diff evaluation, patch, refactor, or validation agents in `adws/agents/`
     - When working on the evidence-only reviewer: the `/review` positional args (`formatReviewArgs`, `ReviewPromptContext`, `ReviewIssueKind`) or what the reviewer judges
   - Decisions:
     - 0027

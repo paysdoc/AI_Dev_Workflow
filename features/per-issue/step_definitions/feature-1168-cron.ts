@@ -11,8 +11,8 @@ import { posix } from 'path';
 import { commitOnDefaultBranch } from '../../regression/support/fixtureTargetRepo.ts';
 import { ensureTargetWorkspace } from '../../regression/support/subprocessHarness.ts';
 import type { RegressionWorld } from '../../regression/step_definitions/world.ts';
-import { POLL_LINE, cronOutputsOf, outputTail, runCronWithDue, type CronCadence } from './feature-1142-cron.ts';
-import { requireTarget } from './feature-1142-target.ts';
+import { POLL_LINE, cronOutputsOf, outputTail, runCronWithDue, type CronCadence } from '../../regression/step_definitions/feature-1142-cron.ts';
+import { requireTarget } from '../../regression/step_definitions/feature-1142-target.ts';
 
 /**
  * Longer than the cron's 20 s poll interval (`POLL_INTERVAL_MS` in trigger_cron.ts, which does not export it), so the next

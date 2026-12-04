@@ -167,8 +167,6 @@ export type AgentIdentifier =
   | 'document-agent'
   | 'scenario-agent'
   | 'install-agent'
-  | 'validation-agent'
-  | 'resolution-agent'
   | 'scenario-fidelity-agent'
   | 'alignment-agent'
   | 'dependency-extraction-agent'
