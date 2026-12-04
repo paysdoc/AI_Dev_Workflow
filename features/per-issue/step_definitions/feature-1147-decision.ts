@@ -14,9 +14,9 @@ import { realGit } from '../../regression/support/fixtureWorktree.ts';
 import { SURFACE_REPO } from '../../regression/support/mockForgeProviders.ts';
 import { ensureTargetWorkspace } from '../../regression/support/subprocessHarness.ts';
 import type { RegressionWorld } from '../../regression/step_definitions/world.ts';
-import { cronOutputsOf, filedIssues, labelsOf, outputTail, type FiledIssue } from './feature-1142-cron.ts';
+import { cronOutputsOf, filedIssues, labelsOf, outputTail, type FiledIssue } from '../../regression/step_definitions/feature-1142-cron.ts';
 import { AUDIT_TITLE, auditLinesOf, regressionKeyOf, theFiledAudit } from './feature-1147-suite.ts';
-import { webhookOutputsOf } from './feature-1173-webhook.ts';
+import { webhookOutputsOf } from '../../regression/step_definitions/feature-1173-webhook.ts';
 
 const DAY_MS = 86_400_000;
 const SEEDED_AUDIT_NUMBER = 114_799;

@@ -12,14 +12,14 @@ import { AgentStateManager } from '../../../adws/core/agentState.ts';
 import { AGENTS_STATE_DIR } from '../../../adws/core/config.ts';
 import { getMockServerState } from '../../../test/mocks/github-api-server.ts';
 import type { RecordedRequest } from '../../../test/mocks/types.ts';
-import { DEFAULT_BRANCH, targetCloneUrl } from '../../regression/support/fixtureTargetRepo.ts';
-import { realGit } from '../../regression/support/fixtureWorktree.ts';
-import { isOrchestratorLaunch, realScriptPath } from '../../regression/support/harnessOrchestrators.ts';
-import { settleLaunches, waitForLaunch, type LaunchRecorder } from '../../regression/support/launchRecorder.ts';
-import { SURFACE_REPO } from '../../regression/support/mockForgeProviders.ts';
-import { ensureTargetWorkspace, requireHarness } from '../../regression/support/subprocessHarness.ts';
-import { findRealBunx, runThroughHarness } from '../../regression/support/subprocessRun.ts';
-import type { RegressionWorld } from '../../regression/step_definitions/world.ts';
+import { DEFAULT_BRANCH, targetCloneUrl } from '../support/fixtureTargetRepo.ts';
+import { realGit } from '../support/fixtureWorktree.ts';
+import { isOrchestratorLaunch, realScriptPath } from '../support/harnessOrchestrators.ts';
+import { settleLaunches, waitForLaunch, type LaunchRecorder } from '../support/launchRecorder.ts';
+import { SURFACE_REPO } from '../support/mockForgeProviders.ts';
+import { ensureTargetWorkspace, requireHarness } from '../support/subprocessHarness.ts';
+import { findRealBunx, runThroughHarness } from '../support/subprocessRun.ts';
+import type { RegressionWorld } from './world.ts';
 
 const CRON_TIMEOUT_MS = 150_000;
 /** How long the cron may take, after it has polled, to launch the orchestrator for a candidate it found. */

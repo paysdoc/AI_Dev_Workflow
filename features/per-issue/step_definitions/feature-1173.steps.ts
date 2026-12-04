@@ -9,11 +9,11 @@ import assert from 'assert';
 
 import { getMockServerState } from '../../../test/mocks/github-api-server.ts';
 import type { RegressionWorld } from '../../regression/step_definitions/world.ts';
-import { filedIssues, keepIssueOpen, labelsOf, outputTail, runCronWithDue } from './feature-1142-cron.ts';
+import { filedIssues, keepIssueOpen, labelsOf, outputTail, runCronWithDue } from '../../regression/step_definitions/feature-1142-cron.ts';
 import { regressionKeyOf } from './feature-1147-suite.ts';
 import { assertPassRan, decidedAuditNumber, scenariosToRemove, theFiledRemovalIssue } from './feature-1147-decision.ts';
-import { OwnerClose, namesScenario, seedClosedProposal, seededProposalNumber, theFiledImplementationIssue } from './feature-1146-decision.ts';
-import { deliverIssueClosed, latestWebhookOutput } from './feature-1173-webhook.ts';
+import { OwnerClose, namesScenario, seedClosedProposal, seededProposalNumber, theFiledImplementationIssue } from '../../regression/step_definitions/feature-1146-decision.ts';
+import { deliverIssueClosed, latestWebhookOutput } from '../../regression/step_definitions/feature-1173-webhook.ts';
 
 const WEBHOOK_STEP_TIMEOUT_MS = 150_000;
 const CRON_STEP_TIMEOUT_MS = 180_000;

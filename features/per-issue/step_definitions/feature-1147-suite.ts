@@ -20,7 +20,7 @@ import { SURFACE_REPO } from '../../regression/support/mockForgeProviders.ts';
 import { ensureTargetWorkspace, requireHarness } from '../../regression/support/subprocessHarness.ts';
 import { findRealBunx, runThroughHarness } from '../../regression/support/subprocessRun.ts';
 import type { RegressionWorld } from '../../regression/step_definitions/world.ts';
-import { filedIssues, outputTail, type FiledIssue } from './feature-1142-cron.ts';
+import { filedIssues, outputTail, type FiledIssue } from '../../regression/step_definitions/feature-1142-cron.ts';
 
 const AUDIT_COMMAND = '/audit_regression_suite';
 const STUB_RESULT_LIMIT = 500;
