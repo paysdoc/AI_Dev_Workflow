@@ -44,6 +44,11 @@ export function latestWebhookOutput(world: RegressionWorld): string {
   return outputs[outputs.length - 1];
 }
 
+export function assertWebhookFiled(world: RegressionWorld, filedLine: string, issueNumber: number): void {
+  const output = latestWebhookOutput(world);
+  assert.ok(output.includes(`${filedLine} #${issueNumber} `), `Expected the webhook server to have logged "${filedLine} #${issueNumber}". Last output:\n${outputTail(output)}`);
+}
+
 function escapedForRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }

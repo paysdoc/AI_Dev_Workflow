@@ -79,3 +79,6 @@ output.jsonl
 junit*.xml
 # ADW: copied slash commands (do not commit)
 .claude/commands/generate_step_definitions.md
+# ADW: copied slash commands (do not commit)
+.claude/commands/resolve_plan_scenarios.md
+.claude/commands/validate_plan_scenarios.md

@@ -1,7 +1,7 @@
 /**
- * What the scenarios of feature-1147.feature give the cron's decision pass and read back from it: the audit issue the owner
- * decided, or left open, put on the mock forge as the command files one; the removal chore the pass filed, read from the forge
- * writes the `gh` shadow recorded; and the target repository's default branch, which the pass must leave as it is.
+ * What a scenario gives the Regression Suite audit decision pass and reads back from it: the audit issue the owner decided, or
+ * left open, put on the mock forge as the command files one; the removal chore the pass filed, read from the forge writes the
+ * `gh` shadow recorded; and the target repository's default branch, which the pass must leave as it is.
  */
 
 import assert from 'assert';
@@ -9,14 +9,14 @@ import assert from 'assert';
 import { AuditRecommendation, buildRegressionAudit, type ScenarioAudit } from '../../../adws/promotion/regressionAudit.ts';
 import { getMockServerState } from '../../../test/mocks/github-api-server.ts';
 import type { RecordedRequest } from '../../../test/mocks/types.ts';
-import { DEFAULT_BRANCH } from '../../regression/support/fixtureTargetRepo.ts';
-import { realGit } from '../../regression/support/fixtureWorktree.ts';
-import { SURFACE_REPO } from '../../regression/support/mockForgeProviders.ts';
-import { ensureTargetWorkspace } from '../../regression/support/subprocessHarness.ts';
-import type { RegressionWorld } from '../../regression/step_definitions/world.ts';
-import { cronOutputsOf, filedIssues, labelsOf, outputTail, type FiledIssue } from '../../regression/step_definitions/feature-1142-cron.ts';
+import { DEFAULT_BRANCH } from '../support/fixtureTargetRepo.ts';
+import { realGit } from '../support/fixtureWorktree.ts';
+import { SURFACE_REPO } from '../support/mockForgeProviders.ts';
+import { ensureTargetWorkspace } from '../support/subprocessHarness.ts';
+import type { RegressionWorld } from './world.ts';
+import { cronOutputsOf, filedIssues, labelsOf, outputTail, type FiledIssue } from './feature-1142-cron.ts';
 import { AUDIT_TITLE, auditLinesOf, regressionKeyOf, theFiledAudit } from './feature-1147-suite.ts';
-import { webhookOutputsOf } from '../../regression/step_definitions/feature-1173-webhook.ts';
+import { webhookOutputsOf } from './feature-1173-webhook.ts';
 
 const DAY_MS = 86_400_000;
 const SEEDED_AUDIT_NUMBER = 114_799;

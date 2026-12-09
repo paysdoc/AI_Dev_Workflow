@@ -7,20 +7,9 @@
 import { Given, Then, When } from '@cucumber/cucumber';
 
 import type { RegressionWorld } from '../../regression/step_definitions/world.ts';
-import { OwnerClose, closeAuditOnForge, seedOpenAudit } from './feature-1147-decision.ts';
 import { assertPassesRanAfterSweep, runCronUntilFirstCadenceTickPolled, slowDownScenarioDryRun } from './feature-1168-cron.ts';
 
 const CRON_STEP_TIMEOUT_MS = 180_000;
-/** The audit decision pass acts on an audit the owner closed, however long ago the command filed it. */
-const AUDIT_FILED_DAYS_AGO = 1;
-
-Given(
-  'the owner closed as completed the audit issue the Regression Suite audit command filed for the target repository, with {string} ticked and {string} unticked',
-  async function (this: RegressionWorld, ticked: string, unticked: string) {
-    await seedOpenAudit(this, AUDIT_FILED_DAYS_AGO, ticked, unticked);
-    await closeAuditOnForge(this, OwnerClose.Completed);
-  },
-);
 
 Given("the target repository's scenario dry run, which the cron's Per-Issue Sweep runs, takes longer than the cron's poll interval", function (this: RegressionWorld) {
   slowDownScenarioDryRun(this);

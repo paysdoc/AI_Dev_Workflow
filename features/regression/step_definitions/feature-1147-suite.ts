@@ -1,7 +1,7 @@
 /**
- * What the scenarios of feature-1147.feature give the Regression Suite audit command and read back from it: the target
- * repository's Regression Suite and the scenario configuration that names it, the audit the audit agent answers with, and the
- * audit issue the command filed, read from the forge writes the `gh` shadow recorded.
+ * What a scenario gives the Regression Suite audit command and reads back from it: the target repository's Regression Suite and
+ * the scenario configuration that names it, the audit the audit agent answers with, and the audit issue the command filed, read
+ * from the forge writes the `gh` shadow recorded.
  *
  * The agent is the Claude CLI stub, programmed by a marker manifest above every worktree the command creates. The stub answers
  * with at most 500 characters of text, so each canned reason is short, and a `boundary` or `coveringUnitTest` that is null is
@@ -14,13 +14,13 @@ import { basename, join } from 'path';
 
 import { AUDIT_SCENARIO_KEYING, readAuditScenarios, type AuditScenarioKey } from '../../../adws/promotion/regressionAudit.ts';
 import { STUB_MANIFEST_MARKER } from '../../../test/mocks/stubMarker.ts';
-import { commitOnDefaultBranch, targetCloneUrl } from '../../regression/support/fixtureTargetRepo.ts';
-import { realScriptPath } from '../../regression/support/harnessOrchestrators.ts';
-import { SURFACE_REPO } from '../../regression/support/mockForgeProviders.ts';
-import { ensureTargetWorkspace, requireHarness } from '../../regression/support/subprocessHarness.ts';
-import { findRealBunx, runThroughHarness } from '../../regression/support/subprocessRun.ts';
-import type { RegressionWorld } from '../../regression/step_definitions/world.ts';
-import { filedIssues, outputTail, type FiledIssue } from '../../regression/step_definitions/feature-1142-cron.ts';
+import { commitOnDefaultBranch, targetCloneUrl } from '../support/fixtureTargetRepo.ts';
+import { realScriptPath } from '../support/harnessOrchestrators.ts';
+import { SURFACE_REPO } from '../support/mockForgeProviders.ts';
+import { ensureTargetWorkspace, requireHarness } from '../support/subprocessHarness.ts';
+import { findRealBunx, runThroughHarness } from '../support/subprocessRun.ts';
+import type { RegressionWorld } from './world.ts';
+import { filedIssues, outputTail, type FiledIssue } from './feature-1142-cron.ts';
 
 const AUDIT_COMMAND = '/audit_regression_suite';
 const STUB_RESULT_LIMIT = 500;

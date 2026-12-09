@@ -1015,3 +1015,42 @@ the files have no hooks of their own, and their state is held per World.
 This section also reuses already-registered phrases, so they need no new rows: `the ADW codebase is
 checked out` (G18, Background) and `the cron launched no orchestrator` (T-SP3), which the launch
 recorder answers across every cron run of the scenario.
+
+---
+
+## Given/When/Then — The Webhook's Regression Suite Audit Decision (@audit-decision-webhook)
+
+These phrases pin how the webhook server acts on a Regression Suite audit the owner closed as completed:
+it files the removal chore for the scenarios left unticked as soon as it receives the audit's
+`issues.closed` delivery, and the cron's audit decision pass, run right after it, files no second one. The
+rows extend the subprocess pattern ("Smoke processes" above): the real `adws/triggers/trigger_webhook.ts`
+runs as a child process through the hermetic subprocess harness, with `GH_HOST` and `GITHUB_API_URL` on the
+mock server, a random `PORT` and an empty `GITHUB_WEBHOOK_SECRET`. It receives one unsigned `issues`
+delivery with the action `closed`, on the port it logs, and is stopped once it has logged the end of the
+closed-issue cleanup and of every decision pass it started. After it, the real `trigger_cron.ts
+--target-repo acme/widgets` runs for one tick with `PROMOTION_DECISION_INTERVAL_CYCLES` due, which paces
+the audit decision pass too. The target repository is the `acme/widgets` workspace G-NP1 lays out, whose
+`.adw/scenarios.md` and Regression Suite the Givens commit on `main`. Every assertion targets a runtime
+artefact: the forge writes the `gh` shadow recorded on the mock server, and the output of the webhook
+server and of the cron. No step reads, greps or parses a source file, satisfying the Rot-Detection Rubric.
+The definitions live in `features/regression/step_definitions/feature-1173.steps.ts`, over the helpers
+`feature-1147-suite.ts` (the Regression Suite in the target repository's configuration),
+`feature-1147-decision.ts` (the decided audit and the removal issue), `feature-1173-webhook.ts` (the
+webhook server run) and `feature-1142-cron.ts` (the cron run and its forge writes). The `@regression` and
+`@regression and (@subprocess or @webhook)` hooks give the rows the mock server and the subprocess
+harness, so a scenario that uses these phrases carries `@subprocess`; the file has no hooks of its own,
+and the helpers hold their state per World.
+
+| # | Phrase | Semantics | Pattern | Assertion target |
+|---|--------|-----------|---------|-----------------|
+| G-RA1 | `the target repository's scenario configuration names the regression scenario directory {string} and the Vocabulary Registry {string}` | Appends `## Regression Scenario Directory` (the directory with one trailing slash) and `## Vocabulary Registry` to the `.adw/scenarios.md` G-NP1 committed, commits it on `main`, and records the Regression Suite's directory on the World. G-NP1 must run first | subprocess | target repository's default branch (SUT input) |
+| G-RA2 | `the target repository's Regression Suite holds the scenario {string} in {string}` | Fails unless the path lies in the directory G-RA1 named. Commits on `main` that feature file tagged `@regression`, holding every scenario recorded for it so far, each with the one step `Given the tool is run` | subprocess | target repository's default branch (SUT input) |
+| G-RA3 | `the owner closed as completed the audit issue the Regression Suite audit command filed for the target repository, with {string} ticked and {string} unticked` | Fails unless G-RA2 recorded both scenarios. Seeds on the mock forge, as its only issue, the audit `buildRegressionAudit` builds for them (keep for the ticked scenario, remove for the unticked one, on one page), filed 1 day ago with the labels the command gives it, then closes it with `state_reason` `completed`. Keeps the audit's number for W-RA1 and T-RA1 | subprocess | mock server state (SUT input) |
+| W-RA1 | `the webhook server receives the issues.closed delivery of that audit issue, labelled {string}, from the target repository` | Runs the webhook server (bounded at 120 s, 150 s step timeout) and posts the unsigned `closed` delivery of G-RA3's audit, carrying that label and naming `acme/widgets`, to the port it logs. Fails unless the server answers `{"status":"processing","issue":N}`, when the server exits before it has handled the issue, and when it logs `Webhook event handler failed`. Keeps the server's output | subprocess | webhook server output + recorded requests |
+| T-RA1 | `the webhook filed exactly one chore issue for the audit in the target repository, naming the regression scenario {string} for removal` | Asserts the forge writes hold exactly one issue that is not the audit, filed in `acme/widgets` (`POST /repos/acme/widgets/issues`) and titled `chore: remove …`; that the outputs of the scenario's webhook and cron runs hold exactly one `regressionAuditDecisionPass: filed audit removal issue #N for Regression Suite audit #M` line, M being G-RA3's audit, which gives the issue its number (the shadow numbers an issue as it files it, the mock does not); that the latest webhook output names `filed audit removal issue #N`; that the labels the shadow added (`POST …/issues/<N>/labels`) include `adw:chore`; that the body holds the line `Removes: Regression Suite audit #M`; and that its `## Scenarios to remove` lists the scenario under its feature file | subprocess | recorded requests + webhook server output |
+| W-RA2 | `the cron runs with its Regression Suite audit decision pass due` | Takes the removal issue T-RA1 reads and puts it back on the mock forge, open and with the labels the shadow gave it (the mock keeps no issue the shadow filed), beside the audit G-RA3 seeded. Then runs the cron for one tick with only `PROMOTION_DECISION_INTERVAL_CYCLES` due (180 s step timeout). Fails as W-NP1 does, and unless the output holds `regressionAuditDecisionPass:` | subprocess | mock server state (SUT input) + cron process output |
+| T-RA2 | `exactly one chore issue for the audit has been filed in the target repository, the one the webhook filed` | Asserts T-RA1's count still holds across every run of the scenario, that the latest webhook output names that issue's `filed audit removal issue #N`, and that the latest cron output holds no `filed audit removal issue` line and does hold `regressionAuditDecisionPass: no Regression Suite audit awaits a decision` | subprocess | recorded requests + webhook server and cron process output |
+
+This section also reuses already-registered phrases, so they need no new rows: `the ADW codebase is
+checked out` (G18, Background) and G-NP1, which lays out the `acme/widgets` workspace the Givens above
+extend.

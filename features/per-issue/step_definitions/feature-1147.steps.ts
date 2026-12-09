@@ -10,16 +10,14 @@ import assert from 'assert';
 import type { RegressionWorld } from '../../regression/step_definitions/world.ts';
 import { filedIssues, labelsOf, outputTail } from '../../regression/step_definitions/feature-1142-cron.ts';
 import {
-  addRegressionScenario,
   auditLinesOf,
   commandOutputOf,
   entrySectionOf,
-  nameRegressionSuite,
   recordAudit,
   regressionKeyOf,
   runAuditCommand,
   theFiledAudit,
-} from './feature-1147-suite.ts';
+} from '../../regression/step_definitions/feature-1147-suite.ts';
 import {
   OwnerClose,
   assertDefaultBranchUnchanged,
@@ -32,7 +30,7 @@ import {
   seedOpenAudit,
   theFiledRemovalIssue,
   whatToDo,
-} from './feature-1147-decision.ts';
+} from '../../regression/step_definitions/feature-1147-decision.ts';
 
 const COMMAND_STEP_TIMEOUT_MS = 180_000;
 
@@ -54,17 +52,6 @@ function assertListed(world: RegressionWorld, scenarioName: string, expected: Li
   const recommendation = entrySectionOf(body, key, 'Recommendation');
   assert.ok(recommendation.startsWith(`${expected.verdict} `), `Expected the recommendation for "${scenarioName}" to open with ${expected.verdict}, but it reads: ${recommendation}`);
 }
-
-Given(
-  "the target repository's scenario configuration names the regression scenario directory {string} and the Vocabulary Registry {string}",
-  function (this: RegressionWorld, directory: string, vocabularyRegistry: string) {
-    nameRegressionSuite(this, directory, vocabularyRegistry);
-  },
-);
-
-Given("the target repository's Regression Suite holds the scenario {string} in {string}", function (this: RegressionWorld, scenarioName: string, featurePath: string) {
-  addRegressionScenario(this, scenarioName, featurePath);
-});
 
 Given(
   'the audit agent finds that {string} drives the Real Boundary {string}, that no unit test covers it, and recommends keeping it',
