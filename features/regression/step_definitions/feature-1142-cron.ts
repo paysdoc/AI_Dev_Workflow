@@ -32,7 +32,6 @@ export const POLL_LINE = /POLL: [^\n]*\n/;
 const POLL_CANDIDATES = /POLL: \d+ open, (\d+) candidate\(s\)/;
 const TICK_FAILED = 'checkAndTrigger: tick failed';
 const SWEEP_BRANCH = 'chore/scenario-sweep';
-const FILED_ISSUE = /filed removal issue #(\d+)/g;
 const REPO_PATH = `/repos/${SURFACE_REPO.owner}/${SURFACE_REPO.repo}`;
 /** A host `.env` that lowers one of these would let the tick run its pass against the checkout, so each is out of reach unless a run makes it due. */
 const CADENCES = [
@@ -152,13 +151,6 @@ export function filedIssues(world: RegressionWorld): FiledIssue[] {
 
 export function labelsOf(world: RegressionWorld, issueNumber: number): string[] {
   return requestsTo(world, 'POST', `${REPO_PATH}/issues/${issueNumber}/labels`).flatMap((request) => (JSON.parse(request.body) as { labels?: string[] }).labels ?? []);
-}
-
-/** The shadow numbers an issue as it files it; the mock it is replayed against does not, so the number is read from the cron's line. */
-export function filedIssueNumber(outputs: readonly string[]): number {
-  const numbers = outputs.flatMap((output) => [...output.matchAll(FILED_ISSUE)].map((match) => Number(match[1])));
-  assert.strictEqual(numbers.length, 1, `Expected the cron to have logged filing exactly one removal issue, but it logged ${numbers.length}: ${numbers.join(', ')}`);
-  return numbers[0];
 }
 
 /**
