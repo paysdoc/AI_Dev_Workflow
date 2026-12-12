@@ -1,7 +1,7 @@
 /**
- * The target repository a scenario runs the cron against: the cli-tool workspace, given the scenario configuration,
- * feature files and step definition files the Givens describe. Every file is committed on `main`, with `origin/main` following
- * it, because the sweep reads a fresh checkout of `origin/main` and nothing else.
+ * The target repository a scenario runs the cron against: the cli-tool workspace, given the scenario configuration and feature
+ * files the Givens describe. Every file is committed on `main`, with `origin/main` following it, because the sweep reads a fresh
+ * checkout of `origin/main` and nothing else.
  *
  * A cucumber-js target runs the real cucumber-js of this checkout by absolute path, loading its step files as CommonJS through
  * `NODE_PATH`: the target has no `node_modules`, and the `bunx` shadow that leads the cron's `PATH` would record the call and run
@@ -19,7 +19,6 @@ import type { RegressionWorld } from './world.ts';
 export const CUCUMBER_JS = 'cucumber-js';
 const NOMINATION_TAG = '@nominated';
 const REGRESSION_DIRECTORY = 'features/regression';
-const IMPORT_LINE = 1;
 const PER_ISSUE_FEATURE = /(?:^|\/)feature-(\d+)\.feature$/;
 const COMMONJS_PACKAGE = `${JSON.stringify({ name: 'fixture-cli-tool', version: '1.0.0', private: true }, null, 2)}\n`;
 const NOT_APPLICABLE_COMMANDS: readonly string[] = [
@@ -43,8 +42,6 @@ export interface TargetRepository {
   readonly nominatedScenarios: Map<string, string>;
   /** Per-Issue Scenario file → the Nomination tag on its scenario's own tag line: `@nominated`, or the declined tag. */
   readonly nominationTags: Map<string, string>;
-  /** Step definition file → line → the pattern registered on that line. */
-  readonly stepFiles: Map<string, Map<number, string>>;
 }
 
 const targets = new WeakMap<RegressionWorld, TargetRepository>();
@@ -117,21 +114,6 @@ function featureText(featurePath: string, steps: readonly string[], nominatedSce
   return [issue === null ? '@regression' : `@adw-${issue}`, `Feature: ${name}`, '', ...scenarioHeader(name, issue, nominatedScenario, nominationTag), ...stepLines, ''].join('\n');
 }
 
-function javaScriptLine(line: number, definitions: ReadonlyMap<number, string>): string {
-  if (line === IMPORT_LINE) return "const { Given } = require('@cucumber/cucumber');";
-  const pattern = definitions.get(line);
-  return pattern === undefined ? '' : `Given(${JSON.stringify(pattern)}, function () {});`;
-}
-
-function stepFileText(file: string, definitions: ReadonlyMap<number, string>): string {
-  if (file.endsWith('.py')) {
-    const blocks = [...definitions.values()].map((pattern) => `\n@given(${JSON.stringify(pattern)})\ndef step_impl(context):\n    pass`);
-    return `from behave import given\n${blocks.join('\n')}\n`;
-  }
-  const lastLine = Math.max(IMPORT_LINE, ...definitions.keys());
-  return `${Array.from({ length: lastLine }, (_, index) => javaScriptLine(index + 1, definitions)).join('\n')}\n`;
-}
-
 export function requireTarget(world: RegressionWorld): TargetRepository {
   const target = targets.get(world);
   assert.ok(target, "Expected the target repository's scenario configuration to have been given first");
@@ -153,7 +135,6 @@ export function configureTarget(world: RegressionWorld, framework: string, perIs
     features: new Map(),
     nominatedScenarios: new Map(),
     nominationTags: new Map(),
-    stepFiles: new Map(),
   };
   targets.set(world, target);
 
@@ -182,47 +163,4 @@ export function perIssueFeatureOf(world: RegressionWorld, issue: number): string
   const featurePath = [...requireTarget(world).features.keys()].find((candidate) => issueOfFeature(candidate) === issue);
   assert.ok(featurePath, `Expected the target repository to hold the Per-Issue Scenario of issue ${issue} first`);
   return featurePath;
-}
-
-/** `line` null puts the definition after the file's last one. */
-export function defineStep(world: RegressionWorld, file: string, line: number | null, pattern: string): void {
-  const target = requireTarget(world);
-  const definitions = target.stepFiles.get(file) ?? new Map<number, string>();
-  const at = line ?? Math.max(IMPORT_LINE, ...definitions.keys()) + 2;
-  assert.ok(at > IMPORT_LINE && !definitions.has(at), `Expected line ${at} of ${file} to be free for the Step Definition "${pattern}"`);
-  definitions.set(at, pattern);
-  target.stepFiles.set(file, definitions);
-  commitOnDefaultBranch(ensureTargetWorkspace(world), file, stepFileText(file, definitions), `Define "${pattern}" in ${file}`);
-}
-
-export function useStep(world: RegressionWorld, featurePath: string, text: string): void {
-  const steps = requireTarget(world).features.get(featurePath);
-  assert.ok(steps, `Expected the target repository to hold ${featurePath} first`);
-  steps.push(text);
-  commitFeature(world, featurePath);
-}
-
-function definitionsUnder(target: TargetRepository, directory: string): string[] {
-  const prefix = `${withoutTrailingSlash(directory)}/`;
-  return [...target.stepFiles].filter(([file]) => file.startsWith(prefix)).flatMap(([, definitions]) => [...definitions.values()]);
-}
-
-/** Gives the Per-Issue Scenario two steps defined in `directory` when it has none, then has the regression scenario run every definition there. */
-export function shareStepsWithRegressionSuite(world: RegressionWorld, directory: string, issue: number, regressionFeature: string): void {
-  assert.ok(regressionFeature.startsWith(`${REGRESSION_DIRECTORY}/`), `Expected ${regressionFeature} to lie in the Regression Suite's ${REGRESSION_DIRECTORY}`);
-  const target = requireTarget(world);
-  const perIssueFeature = perIssueFeatureOf(world, issue);
-  if ((target.features.get(perIssueFeature) ?? []).length === 0) {
-    const file = `${withoutTrailingSlash(directory)}/orders.steps.js`;
-    ['an order is placed', 'the order is accepted'].forEach((pattern, index) => {
-      defineStep(world, file, 3 + index, pattern);
-      useStep(world, perIssueFeature, pattern);
-    });
-  }
-
-  const shared = definitionsUnder(target, directory);
-  const notShared = (target.features.get(perIssueFeature) ?? []).filter((step) => !shared.includes(step));
-  assert.deepStrictEqual(notShared, [], `Expected every step of ${perIssueFeature} to be defined in ${directory}`);
-  target.features.set(regressionFeature, shared);
-  commitFeature(world, regressionFeature);
 }
