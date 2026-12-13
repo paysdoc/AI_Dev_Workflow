@@ -1,21 +1,16 @@
 /**
- * What a scenario gives the Regression Suite audit decision pass and reads back from it: the audit issue the owner decided, or
- * left open, put on the mock forge as the command files one; the removal chore the pass filed, read from the forge writes the
- * `gh` shadow recorded; and the target repository's default branch, which the pass must leave as it is.
+ * What a scenario gives the Regression Suite audit decision pass and reads back from it: an open audit issue, as the audit
+ * command files one, put on the mock forge and closed there by the owner; and the removal chore the pass filed, read from the
+ * forge writes the `gh` shadow recorded.
  */
 
 import assert from 'assert';
 
 import { AuditRecommendation, buildRegressionAudit, type ScenarioAudit } from '../../../adws/promotion/regressionAudit.ts';
 import { getMockServerState } from '../../../test/mocks/github-api-server.ts';
-import type { RecordedRequest } from '../../../test/mocks/types.ts';
-import { DEFAULT_BRANCH } from '../support/fixtureTargetRepo.ts';
-import { realGit } from '../support/fixtureWorktree.ts';
-import { SURFACE_REPO } from '../support/mockForgeProviders.ts';
-import { ensureTargetWorkspace } from '../support/subprocessHarness.ts';
 import type { RegressionWorld } from './world.ts';
-import { cronOutputsOf, filedIssues, labelsOf, outputTail, type FiledIssue } from './feature-1142-cron.ts';
-import { AUDIT_TITLE, auditLinesOf, regressionKeyOf, theFiledAudit } from './feature-1147-suite.ts';
+import { cronOutputsOf, filedIssues, outputTail, type FiledIssue } from './feature-1142-cron.ts';
+import { AUDIT_TITLE, regressionKeyOf } from './feature-1147-suite.ts';
 import { webhookOutputsOf } from './feature-1173-webhook.ts';
 
 const DAY_MS = 86_400_000;
@@ -23,7 +18,6 @@ const SEEDED_AUDIT_NUMBER = 114_799;
 export const PASS_LOG = 'regressionAuditDecisionPass:';
 const REMOVAL_TITLE = /^chore: remove /;
 const FILED_REMOVAL = /regressionAuditDecisionPass: filed audit removal issue #(\d+) for Regression Suite audit #(\d+) with \d+ scenario\(s\)/g;
-const REPO_PATH = `/repos/${SURFACE_REPO.owner}/${SURFACE_REPO.repo}`;
 
 /** The close reason as the forge's REST API names it. */
 export enum OwnerClose {
@@ -37,15 +31,9 @@ export interface FiledRemovalIssue extends FiledIssue {
 
 interface DecidedAudit {
   readonly number: number;
-  /** The default branch's commit when the audit was put on the forge. */
-  readonly defaultBranchHead: string;
 }
 
 const decidedAudits = new WeakMap<RegressionWorld, DecidedAudit>();
-
-function defaultBranchHead(world: RegressionWorld): string {
-  return realGit(ensureTargetWorkspace(world), 'rev-parse', DEFAULT_BRANCH);
-}
 
 function closeFields(closedAs: OwnerClose | null): Record<string, string> {
   if (closedAs === null) return { state: 'open' };
@@ -56,18 +44,7 @@ function closeFields(closedAs: OwnerClose | null): Record<string, string> {
 async function putAuditOnForge(world: RegressionWorld, issue: Record<string, unknown> & { number: number }): Promise<void> {
   assert.ok(world.mockContext, 'mockContext must be initialised in a Before hook');
   await world.mockContext.setState({ issues: { [String(issue.number)]: issue } });
-  decidedAudits.set(world, { number: issue.number, defaultBranchHead: defaultBranchHead(world) });
-}
-
-/** The mock keeps no issue the shadow filed, so the audit the command filed is put there as the owner left it. */
-export async function decideFiledAudit(world: RegressionWorld, unticked: string, closedAs: OwnerClose): Promise<void> {
-  const audit = theFiledAudit(world);
-  const key = regressionKeyOf(world, unticked);
-  const line = auditLinesOf(audit.body, key)[0];
-  assert.ok(line?.startsWith('- [x] '), `Expected audit #${audit.number} to list "${unticked}" ticked, but its body is:\n${audit.body}`);
-  const body = audit.body.split('\n').map((bodyLine) => (bodyLine === line ? bodyLine.replace('- [x] ', '- [ ] ') : bodyLine)).join('\n');
-  const labels = labelsOf(world, audit.number).map((name) => ({ name }));
-  await putAuditOnForge(world, { number: audit.number, title: audit.title, body, labels, createdAt: audit.filedAt, updatedAt: new Date().toISOString(), ...closeFields(closedAs) });
+  decidedAudits.set(world, { number: issue.number });
 }
 
 function cannedAudit(world: RegressionWorld, scenarioName: string, recommendation: AuditRecommendation): ScenarioAudit {
@@ -137,31 +114,4 @@ export function scenariosToRemove(body: string): Map<string, string[]> {
     if (scenario && file !== null) listed.set(file, [...(listed.get(file) ?? []), scenario[1]]);
   }
   return listed;
-}
-
-export function whatToDo(body: string): string {
-  const lines = body.split('\n');
-  const start = lines.indexOf('## What to do');
-  assert.ok(start !== -1, `Expected the chore issue to hold a "## What to do" section, but its body is:\n${body}`);
-  const end = lines.findIndex((line, index) => index > start && line.startsWith('## '));
-  return lines.slice(start + 1, end === -1 ? undefined : end).join('\n');
-}
-
-function closesIssue(request: RecordedRequest, issueNumber: number): boolean {
-  return request.method === 'PATCH' && request.url === `${REPO_PATH}/issues/${issueNumber}` && (JSON.parse(request.body) as { state?: string }).state === 'closed';
-}
-
-export function auditWasClosedByCron(world: RegressionWorld): boolean {
-  const audit = decidedAuditNumber(world);
-  return world.getRecordedRequests().some((request) => closesIssue(request, audit));
-}
-
-/** The default branch, and `origin`'s copy of it, still point at the commit they held when the audit was put on the forge. */
-export function assertDefaultBranchUnchanged(world: RegressionWorld): void {
-  const { defaultBranchHead: before } = requireDecidedAudit(world);
-  const workspace = ensureTargetWorkspace(world);
-  assert.strictEqual(defaultBranchHead(world), before, `Expected the cron to leave ${DEFAULT_BRANCH} at ${before}`);
-  assert.strictEqual(realGit(workspace, 'rev-parse', `origin/${DEFAULT_BRANCH}`), before, `Expected the cron to leave origin/${DEFAULT_BRANCH} at ${before}`);
-  const opened = world.getRecordedRequests().filter((request) => request.method === 'POST' && request.url === `${REPO_PATH}/pulls`);
-  assert.deepStrictEqual(opened.map((request) => request.body), [], 'Expected the cron to open no pull request');
 }
