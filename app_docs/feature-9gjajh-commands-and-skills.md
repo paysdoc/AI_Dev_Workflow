@@ -6,7 +6,11 @@ The `.claude/commands/` directory contains the slash command definitions that Cl
 
 ## Responsibilities
 
-- Define the `prime` command: instructs the agent to read `git ls-files`, `README.md`, `adws/README.md`, and the `conditional_docs.md` guide to orient itself to the codebase before any task.
+- Define the `prime` command: reads exactly the output of `git ls-files`, `README.md`, and `docs/adr/README.md` when that file exists. It reads no `adws/README.md` and no conditional-docs guide.
+- Keep `/install` free of any instruction that writes a tracked file: it reads, executes `prime.md`, installs dependencies and reports. It updates no README and invokes no ubiquitous-language skill.
+- Keep the planning prompts (`/feature`, `/bug`, `/chore`, `/patch`) from reading `.adw/conditional_docs.md` or listing docs under `Relevant Files`; planners find relevant code by searching it (ADR-0069).
+- Carry an identical `## Documentation` section in `/implement` and `implement-tdd`: write no documentation file; what code cannot say goes in a comment (ADR-0054); edit a `README.md` in place only when the change alters something it already states (setup, commands, configuration, user-visible behaviour), never adding a section for one change; never write to `docs/adr/`.
+- Have `/review` raise a `blocker` for a standalone `.md` file the diff adds, unless it is a `README.md` or lies under `docs/adr/`; files under `.claude/`, `.adw/`, `templates/`, `features/` and test fixtures are exempt.
 - Define workflow planning commands (`/feature`, `/bug`, `/chore`, `/pr_review`): generate implementation plan documents in `specs/` following the canonical plan format, parameterised with issue number (`$0`), ADW ID (`$1`), and issue JSON (`$2`).
 - Define `/patch`: returns the complete patch plan (`# Patch: …`, in the plan format) as its response and writes no file. The patch phase forwards the response text to the build agent.
 - Keep `/pull_request` and `/resolve_conflict` off committed `specs/` paths: the PR body never links or names `plan_file` (it is read-only context, and stays `$2` so later positional args keep their indices), and the conflict prompt's incoming-branch intent falls back local plan, then PR body, then `git log`/`git diff --stat`, with no `git show` of the incoming branch's `specs/`.
@@ -36,7 +40,7 @@ The `.claude/commands/` directory contains the slash command definitions that Cl
 - Define per-phase agent commands (`/implement`, `/implement-tdd`, `/test`, `/review`, `/patch`, `/document`, `/scenario_writer`).
 - Define utility commands (`/commit`, `/pull_request`, `/classify_issue`, `/generate_branch_name`, `/find_issue_dependencies`, `/extract_dependencies`).
 - Define validation commands (`/align_plan_scenarios`, `/validate_scenario_fidelity`, `/diff_evaluator`, `/resolve_failed_test`, `/resolve_failed_scenario`).
-- Define the `conditional_docs` guide, which maps task types to additional documentation files the agent should read before planning or building.
+- Define the `conditional_docs` guide command, which maps task types to documentation files; no planning prompt reads it.
 - Track hash inputs for commands whose content feeds the `adwUpgrade` hash gate (declared in YAML frontmatter `hashInputs:` on each command file that affects `.adw/` regen).
 
 ## Contracts & Invariants
@@ -44,10 +48,11 @@ The `.claude/commands/` directory contains the slash command definitions that Cl
 - Command files with `target: true` in frontmatter are deployed to target repos via `adw_init`; files with `target: false` (or no frontmatter) remain ADW-framework-only.
 - The `$0`, `$1`, `$2`, `$3` positional parameters map to `issueNumber`, `adwId`, `issueJson`, and `frameworkRepoRoot` respectively; these positions are fixed and must not be swapped.
 - Planning commands (other than `/patch`) produce a plan document in `specs/`; they do not modify source code. `/patch` writes no file.
-- The `prime` command is a lightweight read-only orientation step; it does not make any changes.
+- The `prime` command is a lightweight read-only orientation step; it does not make any changes. `/install` contains no instruction that writes a tracked file.
+- The `## Documentation` body is identical in `implement.md` and `implement-tdd/SKILL.md`; `.adw/coding_guidelines.md` no longer carries a README rule, since the build prompts reach every target repository.
 - `implement-tdd`'s §2 `Scope` and §6 `Verification` blocks match `/implement`'s ADR-0066 blocks byte for byte; the layer-rule edits leave them untouched.
 - A workflow whose scenario agent writes no scenario passes build (the build agent runs `/implement` when no `.feature` carries `@adw-{N}`), the scenario test phase (the per-issue tag is reported skipped and is not a blocker failure) and review (Step 4 judges the zero-scenario claim).
-- Commands that reference `conditional_docs.md` first check `.adw/conditional_docs.md` in the target repo, falling back to `.claude/commands/conditional_docs.md` in the ADW framework.
+- The planning prompts do not reference `conditional_docs.md`; only the `conditional_docs` guide command itself does.
 
 ## Configuration
 
@@ -56,7 +61,7 @@ Commands are stored as markdown files in `.claude/commands/`. Claude Code automa
 - `adws/__tests__/adwInitPrompt.test.ts` fails if `adw_init.md`'s `.github/adw.yml` heredoc drifts from `ADW_YML_TEMPLATE`, or its Comments entry drifts from ADW's own `.adw/coding_guidelines.md`.
 - `adwInitPrompt.boundaries.test.ts` ties step 8's boundary entries to every key of `APPLICATION_TYPE_PROFILES`, parses them with `parseBoundaryList`, pins the comment to ADW's own list and runs the copy-when-absent command in scratch directories; `vocabularyTemplate.test.ts` pins the template's sections and the absence of in-process patterns; `vocabularyScope.test.ts` pins the identical `## Scope` paragraph in the template and ADW's vocabulary, and that no scenario or step-definition prompt checks Per-Issue Scenarios against the vocabulary.
 - `adws/__tests__/adwInitPrompt.test.ts` pins steps 1 and 3 and the hash input; `adwInitPrompt.mobile.test.ts` pins the `mobile:kotlincm` descriptors and checks them against the mapping, stack-coherence check, step-definition registry, JUnit parser, section parser and `runShellCommand`; `adwInitPrompt.helpers.ts` holds their shared helpers; `generateStepDefinitionsPrompt.test.ts` pins the descriptor-mode device note; `planningCommandsPrompt.test.ts` compares `feature.md`, `bug.md` and `chore.md` with each other and pins the Behavioural Equivalence section and its two placeholders, the shared `## Scenarios and Unit Tests` section of `feature.md` and `bug.md`, their unit-test switch lines and `bug.md`'s `## Testing Strategy`.
-- `scenarioWriterPrompt.test.ts` pins the layer rule, the zero-scenario output and the absence of the vocabulary preference and the `@regression` sweep; `implementTddPrompt.test.ts` pins plan-sourced unit tests and the unchanged switch; `reviewPrompt.test.ts` pins the boundary-only blocker and the zero-scenario judgement. `buildPromptsScope.test.ts` pins the ADR-0066 blocks.
+- `scenarioWriterPrompt.test.ts` pins the layer rule, the zero-scenario output and the absence of the vocabulary preference and the `@regression` sweep; `implementTddPrompt.test.ts` pins plan-sourced unit tests and the unchanged switch; `reviewPrompt.test.ts` pins the boundary-only blocker and the zero-scenario judgement. `buildPromptsScope.test.ts` pins the ADR-0066 blocks and that the two `## Documentation` bodies are identical; `installPrimePrompt.test.ts` pins `/install` and `/prime`; `planningCommandsPrompt.test.ts` also pins that the planners name no conditional docs; `reviewPrompt.test.ts` also pins the new-Markdown-file blocker.
 
 ## Gotchas
 
@@ -95,3 +100,4 @@ Commands are stored as markdown files in `.claude/commands/`. Claude Code automa
 - [ADR-0066](../docs/adr/0066-build-agents-implement-the-plan-and-nothing-else.md) — Build agents implement the plan and nothing else: no refactor phase, bounded verification, declared gaps only
 - [ADR-0067](../docs/adr/0067-scenarios-prove-only-behaviour-at-a-declared-real-boundary.md) — Scenarios prove only behaviour at a declared real boundary, one per acceptance criterion; unit tests are not paired with them
 - [ADR-0068](../docs/adr/0068-promotion-by-nomination-and-human-decided-proposal.md) — Promotion by nomination and a human-decided proposal; the scorer and the promotion sweep are removed
+- [ADR-0069](../docs/adr/0069-issue-implementation-produces-code-not-documentation.md) — Implementing an issue produces code, not documentation: living docs removed, the README trimmed and updated by the builder

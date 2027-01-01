@@ -610,6 +610,8 @@
     - .claude/commands/test.md
     - .claude/commands/tools.md
     - adws/__tests__/planningCommandsPrompt.test.ts
+    - adws/__tests__/buildPromptsScope.test.ts
+    - adws/__tests__/installPrimePrompt.test.ts
     - .claude/skills/**
     - .claude/hooks/**
     - adws/__tests__/adwInitPrompt.test.ts
@@ -633,6 +635,7 @@
     - When working on the Behavioural Equivalence section of `/feature`, `/bug` or `/chore` (planners adding an old-versus-new comparison step for ports and rewrites), or when `planningCommandsPrompt.test.ts` fails
     - When working on the layer rule (ADR-0067) in the prompts: Real Boundary wording, one scenario per acceptance criterion, the zero-scenario outcome of `/scenario_writer`, the `## Scenarios and Unit Tests` section of `/feature` and `/bug`, plan-sourced unit tests in `implement-tdd`, or `/review` Step 4's boundary-only blocker and zero-scenario judgement
     - When working on the `## Nomination` section of `/scenario_writer` (at most one `@nominated` scenario per issue, none by default, `@nomination-declined` never re-nominated) or its pins in `scenarioWriterPrompt.test.ts`
+    - When working on what prompts may write as documentation (ADR-0069): `/install` and `/prime` writing nothing, planners not reading the docs index, the `## Documentation` section of `/implement` and `implement-tdd`, or `/review`'s blocker on added standalone Markdown files; or when `buildPromptsScope.test.ts` or `installPrimePrompt.test.ts` fails
     - When `scenarioWriterPrompt.test.ts`, `implementTddPrompt.test.ts`, `reviewPrompt.test.ts` or `reviewPrompt.scenarios.test.ts` fails
     - When working on the `## Real Boundaries` section `adw_init` writes into `.adw/scenarios.md` from the application type (fixed `cli`/`http`/`package`/`browser`/`app` entries, preserved when present, left out when the type is undecided)
     - When working on `templates/vocabulary.md.template` (its `## Scope` statement that the vocabulary binds the Regression Suite only, `## Execution at a Real Boundary`, no in-process execution pattern) or `adw_init`'s copy-only-when-absent vocabulary copy and examples-block drafting
@@ -655,6 +658,7 @@
     - 0066
     - 0067
     - 0068
+    - 0069
 
 - app_docs/feature-9gjajh-bdd-per-issue.md
   - Owns:
