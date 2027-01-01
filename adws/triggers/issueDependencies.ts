@@ -1,4 +1,6 @@
 /**
+ * Every stage, and the cache key, works on the issue body with its `## Parent PRD` sections removed.
+ *
  * Extraction order:
  * 1. In-memory cache (keyed by issueNumber + body hash) — instant
  * 2. Keyword proximity parsing (no LLM) — fast
@@ -22,6 +24,9 @@ const DEPENDENCY_KEYWORDS = [
   'after',
 ];
 
+/** A PRD Issue stays open until its children close, so a Parent PRD read as a blocker would defer the child for good (ADR-0071). */
+const PARENT_PRD_SECTION = /^## Parent PRD\b[\s\S]*?(?=^#{1,2} |(?![\s\S]))/gim;
+
 /** In-memory cache: key = `${issueNumber}:${bodyHash}` → dependency numbers. */
 const dependencyCache = new Map<string, number[]>();
 
@@ -29,21 +34,26 @@ function hashBody(body: string): string {
   return createHash('sha1').update(body).digest('hex').slice(0, 12);
 }
 
+export function stripParentPrdSection(issueBody: string): string {
+  return issueBody.replace(PARENT_PRD_SECTION, '');
+}
+
 /** Used as a fallback when LLM-based extraction fails. */
 export function parseDependencies(issueBody: string): number[] {
   if (!issueBody) return [];
+  const body = stripParentPrdSection(issueBody);
 
   const headingPattern = /^## (?:dependencies|depends on|blocked by)\b/im;
-  const headingMatch = issueBody.match(headingPattern);
+  const headingMatch = body.match(headingPattern);
   if (!headingMatch || headingMatch.index === undefined) return [];
 
   const sectionStart = headingMatch.index + headingMatch[0].length;
-  const nextHeadingMatch = issueBody.slice(sectionStart).match(/^## /m);
+  const nextHeadingMatch = body.slice(sectionStart).match(/^## /m);
   const sectionEnd = nextHeadingMatch?.index !== undefined
     ? sectionStart + nextHeadingMatch.index
-    : issueBody.length;
+    : body.length;
 
-  const section = issueBody.slice(sectionStart, sectionEnd);
+  const section = body.slice(sectionStart, sectionEnd);
 
   const issueNumbers = new Set<number>();
 
@@ -66,23 +76,24 @@ export function parseDependencies(issueBody: string): number[] {
  */
 export function parseKeywordProximityDependencies(issueBody: string): number[] {
   if (!issueBody) return [];
+  const body = stripParentPrdSection(issueBody);
 
   const issueNumbers = new Set<number>();
 
-  for (const n of parseDependencies(issueBody)) {
+  for (const n of parseDependencies(body)) {
     issueNumbers.add(n);
   }
 
   const refPattern = /#(\d+)/g;
   let refMatch: RegExpExecArray | null;
 
-  while ((refMatch = refPattern.exec(issueBody)) !== null) {
+  while ((refMatch = refPattern.exec(body)) !== null) {
     const num = parseInt(refMatch[1], 10);
     if (num <= 0) continue;
 
     // Look back up to 80 chars (≈ 10 words) before this reference for a keyword
     const lookbackStart = Math.max(0, refMatch.index - 80);
-    const lookback = issueBody.slice(lookbackStart, refMatch.index).toLowerCase();
+    const lookback = body.slice(lookbackStart, refMatch.index).toLowerCase();
 
     if (DEPENDENCY_KEYWORDS.some(kw => lookback.includes(kw))) {
       issueNumbers.add(num);
@@ -99,16 +110,17 @@ export async function extractDependencies(
   cwd?: string,
   issueNumber?: number,
 ): Promise<number[]> {
-  const cacheKey = `${issueNumber ?? '?'}:${hashBody(issueBody)}`;
+  const body = stripParentPrdSection(issueBody);
+  const cacheKey = `${issueNumber ?? '?'}:${hashBody(body)}`;
   const cached = dependencyCache.get(cacheKey);
   if (cached !== undefined) {
     return cached;
   }
 
-  const proximityDeps = parseKeywordProximityDependencies(issueBody);
+  const proximityDeps = parseKeywordProximityDependencies(body);
 
   // Count total #N references to decide if LLM fallback is needed
-  const totalRefs = (issueBody.match(/#\d+/g) ?? []).length;
+  const totalRefs = (body.match(/#\d+/g) ?? []).length;
   const needsLlm = totalRefs > 0 && proximityDeps.length < totalRefs;
 
   if (!needsLlm) {
@@ -117,7 +129,7 @@ export async function extractDependencies(
   }
 
   try {
-    const result = await runDependencyExtractionAgent(issueBody, logsDir, statePath, cwd);
+    const result = await runDependencyExtractionAgent(body, logsDir, statePath, cwd);
     if (result.success && result.dependencies.length > 0) {
       dependencyCache.set(cacheKey, result.dependencies);
       return result.dependencies;
