@@ -198,6 +198,18 @@ describe('review.md judges the scope of the diff', () => {
     expect(step).toMatch(/requirement the diff does not meet is a `blocker`/);
     expect(step).toMatch(/change the issue does not ask for[^.]*is a `blocker`/);
   });
+
+  it('blocks a standalone .md file the diff adds, except a README.md or a record under docs/adr/', () => {
+    const step = section(SCOPE);
+
+    expect(step).toMatch(/standalone `\.md` file the diff adds is a `blocker`/);
+    expect(step).toContain('`README.md`');
+    expect(step).toContain('`docs/adr/`');
+  });
+
+  it.each(['`.claude/`', '`.adw/`', '`templates/`', '`features/`', 'test fixtures'])('exempts %s from the standalone .md blocker', (exemption) => {
+    expect(section(SCOPE)).toContain(exemption);
+  });
 });
 
 describe('review.md keeps the step-definition independence check', () => {

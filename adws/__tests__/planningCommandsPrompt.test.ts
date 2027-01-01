@@ -18,6 +18,7 @@ type PlanningCommand = (typeof COMMANDS)[number];
 const SECTION = '## Behavioural Equivalence';
 const LAYER_SECTION = '## Scenarios and Unit Tests';
 const LAYER_COMMANDS = ['feature', 'bug'] as const;
+const DOCS_INDEX_FREE = ['feature', 'bug', 'chore', 'patch'] as const;
 
 const VALIDATION_PLACEHOLDER = '<if the plan has a behavioural equivalence step, list the command that runs its comparison; see Behavioural Equivalence above>';
 const NOTES_PLACEHOLDER =
@@ -70,6 +71,10 @@ const LAYER_RULES: Readonly<Record<string, readonly string[]>> = {
 
 function linesOf(command: PlanningCommand): string[] {
   return fs.readFileSync(path.join(REPO_ROOT, '.claude/commands', `${command}.md`), 'utf-8').split('\n');
+}
+
+function readCommand(name: string): string {
+  return fs.readFileSync(path.join(REPO_ROOT, '.claude/commands', `${name}.md`), 'utf-8');
 }
 
 /** From the first line equal to the heading up to the next line that starts a `## ` section, or the end of the lines. */
@@ -177,5 +182,14 @@ describe('bug.md plans its unit tests as feature.md does', () => {
     const strategyOf = (command: PlanningCommand): string[] => section(planFormat(linesOf(command)), '## Testing Strategy');
 
     expect(strategyOf('bug')).toEqual(strategyOf('feature'));
+  });
+});
+
+describe.each(DOCS_INDEX_FREE)('%s.md', (command) => {
+  it('no longer sends the planner to the conditional docs index', () => {
+    const text = readCommand(command);
+
+    expect(text).not.toContain('conditional_docs');
+    expect(text).not.toContain('include those documentation files');
   });
 });

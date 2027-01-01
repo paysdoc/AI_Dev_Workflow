@@ -19,6 +19,10 @@ Coding guidelines bind the lines you add or change. A pre-existing line that bre
 
 Run the `@adw-{N}` scenario you are working on, the plan's validation commands, the static checks of `.adw/commands.md` once at the end, and the full test suite once at the end. Unless a plan step names the command, do not start background processes, do not poll with `sleep`, do not re-run a suite that is already green, and do not run stress, fuzz, mutation or benchmark runs. The unit-test, scenario and review phases run every suite again after you.
 
+## Documentation
+
+Write no documentation file. What the code cannot say goes in a comment, under the comment rule of the coding guidelines. Update a `README.md` in the same change only when the change alters something that README already states (setup, commands, configuration, user-visible behaviour): edit the existing text in place and never add a section for a single change. Never write to `docs/adr/`.
+
 ## Plan
 $ARGUMENTS
 

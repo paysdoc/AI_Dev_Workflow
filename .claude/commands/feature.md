@@ -69,9 +69,6 @@ If `.adw/project.md` does not exist, use these defaults:
 - `.adw/coding_guidelines.md` - Coding guidelines that must be followed if present (fall back to `guidelines/coding_guidelines.md` for older repos; may not exist in all repos).
 - `adws/**` - Contains the AI Developer Workflow (ADW) scripts.
 
-- Read `.adw/conditional_docs.md` from the current working directory to check if your task requires additional documentation. If `.adw/conditional_docs.md` does not exist, read `.claude/commands/conditional_docs.md` as a fallback.
-- If your task matches any of the conditions listed, include those documentation files in the `Plan Format: Relevant Files` section of your plan
-
 Ignore all other files in the codebase.
 
 ## Plan Format
