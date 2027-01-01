@@ -8,7 +8,7 @@ provenance:
   - kind: contemporaneous
     source: specs/issue-121-adw-1773131354028-eosfan-sdlc_planner-adw-provider-config.md (issue #121, merged as PR #133 on 2026-03-12)
 supersedes: []
-superseded-by: ["0058"]
+superseded-by: ["0058", "0069"]
 ---
 
 # Each target repository describes itself in a `.adw/` directory of Markdown files
@@ -60,6 +60,7 @@ No CI gate checks that a target's `.adw/` is complete.
 
 ## More Information
 
+* Superseded in part by [ADR-0069](0069-issue-implementation-produces-code-not-documentation.md). The part that no longer holds is `conditional_docs.md` as one of the `.adw/` files.
 * The `.adw` directory is also the marker that makes a directory an ADW target: [ADR-0003](0003-external-target-repo-workspaces.md).
 * How `providers.md` selects implementations: [ADR-0011](0011-provider-ports-and-immutable-repo-context.md) and [ADR-0051](0051-forge-agnostic-core-and-devplatform-dependency.md).
 * Not all per-repository settings live in `.adw/`. `adws/core/adwYmlConfig.ts` reads the flags `hitl`, `unitTests` and `guardrails` from `.github/adw.yml`; see [ADR-0043](0043-multi-language-test-seam.md) and [ADR-0050](0050-target-repo-guardrails.md).

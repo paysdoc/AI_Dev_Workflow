@@ -6,7 +6,7 @@ provenance:
   - kind: contemporaneous
     source: specs/issue-327-adw-wc1uva-auto-approve-and-mer-sdlc_planner-chore-auto-approve-llm-gate.md
 supersedes: []
-superseded-by: []
+superseded-by: ["0069"]
 ---
 
 # LLM diff gate for chores
@@ -61,6 +61,8 @@ Checked against the code on 2026-09-29:
 * `features/regression/smoke/adw_chore_diff_verdicts.feature` and `features/regression/surfaces/row-09-adwReview-diffEvaluationPhase-happy.feature` are written for the gate, but they do not execute it: their When steps are pending. See [ADR-0037](0037-tiered-regression-suite-with-fixed-vocabulary.md). No test or CI gate enforces this decision today.
 
 ## More Information
+
+Superseded in part by [ADR-0069](0069-issue-implementation-produces-code-not-documentation.md). The part that no longer holds is the document phase on escalation; the gate and the review loop stand.
 
 The code has moved on from the pipeline drawn in #327. None of this changes the gate:
 

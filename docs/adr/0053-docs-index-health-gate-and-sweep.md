@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded
 date: 2026-08-28
 recorded: 2026-09-29
 provenance:
@@ -8,7 +8,7 @@ provenance:
   - kind: contemporaneous
     source: "issue #810; specs/issue-810-*.md; PR #824"
 supersedes: ["0044"]
-superseded-by: []
+superseded-by: ["0069"]
 ---
 
 # Docs index health is checked by a CI gate and a daily sweep
@@ -64,6 +64,7 @@ Unit tests: `adws/core/__tests__/docsIndexHealth.test.ts`, `adws/triggers/__test
 
 ## More Information
 
+* Superseded in whole by [ADR-0069](0069-issue-implementation-produces-code-not-documentation.md): with no index there is nothing for a gate or a sweep to check.
 * Supersedes [ADR-0044](0044-living-docs-per-module.md) in part: only the choice to have no periodic backstop. The per-module doc model and write-time convergence remain in force.
 * The per-write guards in `adws/core/docsGuards.ts` are unchanged. They use a conservative prefix heuristic; the whole-index check compares owned files, to avoid false positives in a hard gate.
 * The decision date is the day of the session and of issue #810. The implementation details above come from the spec dated 2026-09-08.
