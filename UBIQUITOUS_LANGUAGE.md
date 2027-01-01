@@ -17,9 +17,12 @@
 |------|-----------|-----------------|
 | **Issue** | A unit of work to be processed, regardless of platform (GitHub Issue, Jira issue, GitLab issue) | Work item, ticket, task, card |
 | **Issue Type** | The classification of an Issue as one of `/feature`, `/bug`, `/chore`, or `/pr_review`, determining which Orchestrator handles it | Category, kind, label |
-| **Classification** | The process of determining an Issue's Issue Type, either by regex-matching an explicit ADW Command or by AI-based heuristic | Triage, routing |
+| **Classification** (updated) | The process of deciding whether an Issue is work for ADW and, if it is, its Issue Type. A label on the Issue decides when there is one; otherwise an AI reading of the Issue does. Its outcome is either an Issue Type or an Opt-Out | Triage, routing |
+| **Opt-Out** (new) | The state of an Issue that ADW does not work, shown by the `adw:none` label. A human sets it, or Classification does when the Issue says it is not to be worked or is a PRD Issue. It is not an Issue Type | None type, ignore, skip |
 | **ADW Command** | An explicit slash command (e.g., `/adw_sdlc`, `/adw_plan_build`) embedded in an Issue that overrides Issue Type routing to select a specific Orchestrator | Override command, explicit command |
 | **HITL** | A GitHub label (`hitl`) applied to an Issue to gate auto-merge. The merge gate evaluates `(no hitl on issue) OR (PR is approved)` on every cron tick. When `hitl` is present and the PR is not approved, the orchestrator defers the merge with no state write. When the PR is approved (server-computed `reviewDecision === 'APPROVED'`, or per-reviewer aggregation when no branch protection), the merge proceeds regardless of the label. The label is checked in real time via a fresh API call, not cached from Workflow start. | human-review, manual-merge, hold |
+| **PRD Issue** (new) | An opted-out Issue whose body is a PRD. It is the only place a PRD lives | Parent issue, PRD ticket, epic, PRD file |
+| **Parent PRD** (new) | The PRD Issue an Issue was sliced from, named by the Issue itself. An Issue has at most one | Parent issue, sub-issue link |
 
 ## Agents
 
