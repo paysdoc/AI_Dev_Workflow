@@ -108,6 +108,10 @@ For apps exercised by UI/browser BDD scenarios, creating and maintaining the app
 
 Scenarios drive the browser; the app owns hermeticity. If the plan involves UI/browser BDD and the app does not yet have a test mode, add one as part of the build phase — do not wait for the resolve loop to discover the gap.
 
+## Documentation
+
+Write no documentation file. What the code cannot say goes in a comment, under the comment rule of the coding guidelines. Update a `README.md` in the same change only when the change alters something that README already states (setup, commands, configuration, user-visible behaviour): edit the existing text in place and never add a section for a single change. Never write to `docs/adr/`.
+
 ## Plan
 
 $ARGUMENTS

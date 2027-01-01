@@ -36,9 +36,6 @@ If `.adw/project.md` does not exist, use these defaults:
 - `README.md` - Contains the project overview and instructions.
 - `adws/**` - Contains the AI Developer Workflow (ADW) scripts.
 
-- Read `.adw/conditional_docs.md` from the current working directory to check if your task requires additional documentation. If `.adw/conditional_docs.md` does not exist, read `.claude/commands/conditional_docs.md` as a fallback.
-- If your task matches any of the conditions listed, reference those documentation files to understand the context better when creating your patch plan
-
 Ignore all other files in the codebase.
 
 

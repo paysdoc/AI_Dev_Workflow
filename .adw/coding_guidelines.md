@@ -60,4 +60,3 @@ Extraction is justified by *reduced nesting and named intent*, not by line count
 - **Formatting** — Use Prettier and ESLint for consistent style.
 - **Code hygiene** — Remove unused variables, functions, and imports.
 - **Comments** — Comment only what the code cannot say: invariants, ordering constraints, and the reason a non-obvious choice was made. Never restate what the next line does, never add section banners, never cite issue numbers (git blame carries history). Do not JSDoc a field or function whose name already says what it is.
-- **Documentation** — Keep the README and setup instructions current.
