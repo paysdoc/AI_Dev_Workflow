@@ -62,13 +62,6 @@
         { "path": ".adw-stub-payload.json", "contents": "[{\"type\": \"text\", \"text\": \"{\\\"success\\\":true,\\\"reviewSummary\\\":\\\"The review found no blockers.\\\",\\\"reviewIssues\\\":[],\\\"screenshots\\\":[]}\"}]\n" }
       ]
     },
-    "/document": {
-      "jsonlPath": ".adw-stub-payload.json",
-      "edits": [
-        { "path": ".adw-stub-payload.json", "contents": "[{\"type\": \"text\", \"text\": \"Documentation written.\\napp_docs/feature-post-merge-smoke-110110-orders.md\\n\"}]\n" },
-        { "path": "app_docs/feature-post-merge-smoke-110110-orders.md", "contents": "# Feature: orders\n\nThe document phase wrote this page.\n", "append": true }
-      ]
-    },
     "/pull_request": {
       "jsonlPath": ".adw-stub-payload.json",
       "edits": [

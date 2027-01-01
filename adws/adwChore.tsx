@@ -26,7 +26,6 @@ import {
   executePRPhase,
   executeReviewPhase,
   executeReviewPatchCycle,
-  executeDocumentPhase,
   executeDiffEvaluationPhase,
   runReviewRetryLoop,
   handleWorkflowError,
@@ -53,7 +52,6 @@ export interface ChorePhases {
   readonly executeReviewPhase: typeof executeReviewPhase;
   readonly executeReviewPatchCycle: typeof executeReviewPatchCycle;
   readonly executeScenarioTestPhase: typeof executeScenarioTestPhase;
-  readonly executeDocumentPhase: typeof executeDocumentPhase;
   readonly executePRPhase: typeof executePRPhase;
 }
 
@@ -68,7 +66,6 @@ const CHORE_PHASES: ChorePhases = {
   executeReviewPhase,
   executeReviewPatchCycle,
   executeScenarioTestPhase,
-  executeDocumentPhase,
   executePRPhase,
 };
 
@@ -84,14 +81,14 @@ const ESCALATION_COMMENTS: Readonly<Record<ChoreEscalation, readonly string[]>> 
     '',
     'The diff evaluator detected changes that may affect application behaviour. Escalating to the full review pipeline.',
     '',
-    'Phases: review → document → PR',
+    'Phases: review → PR',
   ],
   [ChoreEscalation.DevServerDidNotStart]: [
     '## Chore Escalation: Dev Server Did Not Start',
     '',
     'The dev server did not start on the issue branch, so no scenario ran. That is a failed review, whatever the diff evaluator rules. Escalating to the full review pipeline.',
     '',
-    'Phases: review → document → PR',
+    'Phases: review → PR',
   ],
 };
 
@@ -192,9 +189,6 @@ async function runChorePhases(
       });
       return;
     }
-
-    // Document phase runs Claude agent + git commit/push — worktree-dependent, must run before PR.
-    await runPhase(config, tracker, (cfg: WorkflowConfig) => phases.executeDocumentPhase(cfg));
   }
 
   await runPhase(config, tracker, phases.executePRPhase);

@@ -24,12 +24,10 @@ import {
   runScenarioTestFixLoop,
   runReviewRetryLoop,
   executePRPhase,
-  executeDocumentPhase,
   executeProofPublishPhase,
   handleWorkflowError,
 } from './workflowPhases';
 import { persistTokenCounts } from './cost';
-import type { WorkflowConfig } from './phases';
 import { runWithOrchestratorLifecycle } from './phases/orchestratorLock';
 import { AuthRequiredError } from './types/agentTypes';
 import { handleAuthRequiredPause } from './phases/authPause';
@@ -89,8 +87,6 @@ async function main(): Promise<void> {
         persistTokenCounts(config.orchestratorStatePath, tracker.totalCostUsd, tracker.totalModelUsage);
         return;
       }
-
-      await runPhase(config, tracker, (cfg: WorkflowConfig) => executeDocumentPhase(cfg));
 
       await runPhase(config, tracker, executePRPhase);
       await runPhase(config, tracker, executeProofPublishPhase);

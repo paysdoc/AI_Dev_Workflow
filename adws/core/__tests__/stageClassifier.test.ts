@@ -13,7 +13,6 @@ const EXPECTED: Record<WorkflowStage, StageClass> = {
   build_running:      'active',
   test_running:       'active',
   review_running:     'active',
-  document_running:   'active',
   install_running:    'active',
 
   awaiting_merge:     'awaiting_merge',
@@ -48,8 +47,6 @@ const EXPECTED: Record<WorkflowStage, StageClass> = {
   stack_incoherent:        'resumable',
   review_passed:           'resumable',
   review_patching:         'resumable',
-  document_completed:      'resumable',
-  document_failed:         'resumable',
   token_limit_recovery:    'resumable',
   compaction_recovery:     'resumable',
   test_compaction_recovery:   'resumable',

@@ -1,6 +1,5 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { parseConditionalDocs, type ConditionalDocsRegistry } from './conditionalDocsRegistry';
 import { parseDeviceSourceSections, type DeviceSourceSections } from './deviceSourceConfig';
 import { parseMarkdownSections, sectionValue, stripHtmlComments } from './markdownSections';
 
@@ -51,8 +50,6 @@ export interface ProvidersConfig {
 export interface ProjectConfig {
   commands: CommandsConfig;
   projectMd: string;
-  conditionalDocsMd: string;
-  conditionalDocs: ConditionalDocsRegistry;
   hasAdwDir: boolean;
   providers: ProvidersConfig;
   scenarios: ScenariosConfig;
@@ -144,8 +141,6 @@ export function getDefaultProjectConfig(): ProjectConfig {
   return {
     commands: getDefaultCommandsConfig(),
     projectMd: '',
-    conditionalDocsMd: '',
-    conditionalDocs: parseConditionalDocs(''),
     hasAdwDir: false,
     providers: getDefaultProvidersConfig(),
     scenarios: getDefaultScenariosConfig(),
@@ -235,14 +230,11 @@ export function loadProjectConfig(targetRepoPath: string): ProjectConfig {
   }
 
   const projectMd = readAdwFile(adwDir, 'project.md');
-  const conditionalDocsMd = readAdwFile(adwDir, 'conditional_docs.md');
   const scenariosMd = readScenariosMd(targetRepoPath);
 
   return {
     commands: parseCommandsMd(readAdwFile(adwDir, 'commands.md')),
     projectMd,
-    conditionalDocsMd,
-    conditionalDocs: parseConditionalDocs(conditionalDocsMd),
     hasAdwDir: true,
     providers: parseProvidersMd(readAdwFile(adwDir, 'providers.md')),
     scenarios: parseScenariosMd(scenariosMd),

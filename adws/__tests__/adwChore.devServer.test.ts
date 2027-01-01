@@ -70,7 +70,7 @@ describe('executeChore — the diff judge rules the chore safe but the dev serve
     expect(escalations).toHaveLength(1);
     expect(escalations[0]).toContain('## Chore Escalation: Dev Server Did Not Start');
     expect(escalations[0]).toContain('failed review');
-    expect(escalations[0]).toContain('review → document → PR');
+    expect(escalations[0]).toContain('review → PR');
     expect(escalations[0]).not.toContain('Regression Possible');
   });
 
@@ -93,11 +93,10 @@ describe('executeChore — the diff judge rules the chore safe but the dev serve
     });
   });
 
-  it('stops at review_failed: no document phase, no pull request, no pre-approval', async () => {
+  it('stops at review_failed: no pull request, no pre-approval', async () => {
     const { phases, approvePullRequest } = await runChore('safe', [PASSED_REVIEW], [], [FAILED_START]);
 
     expect(writtenStages()).toEqual(['review_failed']);
-    expect(phases.executeDocumentPhase).not.toHaveBeenCalled();
     expect(phases.executePRPhase).not.toHaveBeenCalled();
     expect(approvePullRequest).not.toHaveBeenCalled();
   });
@@ -120,12 +119,11 @@ describe('executeChore — the diff judge rules the chore safe but the dev serve
     expect(reviewFailed[reviewFailed.length - 1]).toContain('## Retry');
   });
 
-  it('documents, opens and pre-approves the pull request when the server starts again after one failure and the review passes', async () => {
+  it('opens and pre-approves the pull request when the server starts again after one failure and the review passes', async () => {
     const { phases, approvePullRequest, config } = await runChore('safe', [PASSED_REVIEW], [], [FAILED_START, STARTED]);
 
     expect(phases.executeReviewPatchCycle).toHaveBeenCalledTimes(1);
     expect(phases.executeReviewPhase).toHaveBeenCalledTimes(1);
-    expect(phases.executeDocumentPhase).toHaveBeenCalledTimes(1);
     expect(phases.executePRPhase).toHaveBeenCalledTimes(1);
     expect(approvePullRequest).toHaveBeenCalledWith(PR_NUMBER);
     expect(writtenStages()).toEqual(['awaiting_merge']);

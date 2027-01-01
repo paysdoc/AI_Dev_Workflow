@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { parseRelevantFilesSection } from '../../triggers/regionOverlap';
 import { ADW_CLASSIFICATION_LABELS } from '../adwLabels';
-import { DOCS_INDEX_REPORT_MARKER } from '../docsIndexReportBody';
 import {
   MAX_LISTED_PATTERN_LENGTH,
   MAX_LISTED_UNUSED_DEFINITIONS,
@@ -123,6 +122,7 @@ describe('buildUnusedStepIssue', () => {
 });
 
 describe('findOpenUnusedStepIssue', () => {
+  const OTHER_REPORT_MARKER = 'Reconciles: other-report';
   const body = (marker: string): string => `${marker}\n\nThe sweep found unused step definitions.`;
 
   it('findOpenUnusedStepIssue returns the lowest-numbered open issue carrying the marker', () => {
@@ -136,11 +136,11 @@ describe('findOpenUnusedStepIssue', () => {
     expect(UNUSED_STEP_ISSUE_SEARCH).toBe('"unused-step-definitions"');
   });
 
-  it("findOpenUnusedStepIssue ignores closed issues, a marker that is not on a line of its own, and the docs-index sweep's marker, and returns null for none", () => {
+  it("findOpenUnusedStepIssue ignores closed issues, a marker that is not on a line of its own, and another report's marker, and returns null for none", () => {
     const issues: UnusedStepIssueRef[] = [
       { number: 3, body: body(UNUSED_STEP_ISSUE_MARKER), state: 'CLOSED' },
       { number: 4, body: `This issue mentions ${UNUSED_STEP_ISSUE_MARKER} in a sentence.`, state: 'OPEN' },
-      { number: 5, body: body(DOCS_INDEX_REPORT_MARKER), state: 'OPEN' },
+      { number: 5, body: body(OTHER_REPORT_MARKER), state: 'OPEN' },
     ];
 
     expect(findOpenUnusedStepIssue(issues)).toBeNull();

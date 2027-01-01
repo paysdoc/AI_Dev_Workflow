@@ -186,18 +186,18 @@ describe('applyManifest — the error response', () => {
 });
 
 describe('applyManifest — edits that append', () => {
-  function documentingManifest(edit: Record<string, unknown>): string {
-    return manifestFile({ jsonlPath: 'top.json', edits: [], byCommand: { '/document': { jsonlPath: 'doc.json', edits: [edit] } } });
+  function appendingManifest(edit: Record<string, unknown>): string {
+    return manifestFile({ jsonlPath: 'top.json', edits: [], byCommand: { '/review': { jsonlPath: 'doc.json', edits: [edit] } } });
   }
 
   it('adds the contents to the end of the file each time the command runs, creating a file that is absent, so an agent that runs again changes the worktree again', () => {
     const worktree = makeTempWorktree();
-    const manifest = documentingManifest({ path: 'app_docs/page.md', contents: 'written\n', append: true });
+    const manifest = appendingManifest({ path: 'notes/page.md', contents: 'written\n', append: true });
 
-    const first = applyManifest(manifest, worktree, "/document '7'");
-    const second = applyManifest(manifest, worktree, "/document '7'");
+    const first = applyManifest(manifest, worktree, "/review '7'");
+    const second = applyManifest(manifest, worktree, "/review '7'");
 
-    expect(readFileSync(join(worktree, 'app_docs/page.md'), 'utf-8')).toBe('written\nwritten\n');
+    expect(readFileSync(join(worktree, 'notes/page.md'), 'utf-8')).toBe('written\nwritten\n');
     expect(first.editsApplied).toEqual(second.editsApplied);
   });
 
@@ -206,18 +206,18 @@ describe('applyManifest — edits that append', () => {
     ['an edit whose append is false', { append: false }],
   ])('still replaces the whole file for %s', (_label, extra) => {
     const worktree = makeTempWorktree();
-    const manifest = documentingManifest({ path: 'app_docs/page.md', contents: 'written\n', ...extra });
+    const manifest = appendingManifest({ path: 'notes/page.md', contents: 'written\n', ...extra });
 
-    applyManifest(manifest, worktree, "/document '7'");
-    applyManifest(manifest, worktree, "/document '7'");
+    applyManifest(manifest, worktree, "/review '7'");
+    applyManifest(manifest, worktree, "/review '7'");
 
-    expect(readFileSync(join(worktree, 'app_docs/page.md'), 'utf-8')).toBe('written\n');
+    expect(readFileSync(join(worktree, 'notes/page.md'), 'utf-8')).toBe('written\n');
   });
 
   it('throws a manifestInterpreter: schema error when append is not a boolean', () => {
-    const manifest = documentingManifest({ path: 'app_docs/page.md', contents: 'written\n', append: 'yes' });
+    const manifest = appendingManifest({ path: 'notes/page.md', contents: 'written\n', append: 'yes' });
 
-    expect(() => applyManifest(manifest, makeTempWorktree(), "/document '7'")).toThrow(/^manifestInterpreter:.*schema validation failed/);
+    expect(() => applyManifest(manifest, makeTempWorktree(), "/review '7'")).toThrow(/^manifestInterpreter:.*schema validation failed/);
   });
 
   it('appends at the top level too', () => {

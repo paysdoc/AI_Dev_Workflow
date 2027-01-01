@@ -14,7 +14,6 @@ import type { Issue } from '@paysdoc/devplatform';
 import { executeAlignmentPhase } from '../../../adws/phases/alignmentPhase.ts';
 import { executeBuildPhase } from '../../../adws/phases/buildPhase.ts';
 import { executeDiffEvaluationPhase } from '../../../adws/phases/diffEvaluationPhase.ts';
-import { executeDocumentPhase } from '../../../adws/phases/documentPhase.ts';
 import { executeInstallPhase } from '../../../adws/phases/installPhase.ts';
 import { executePlanPhase } from '../../../adws/phases/planPhase.ts';
 import { executePRPhase } from '../../../adws/phases/prPhase.ts';
@@ -142,7 +141,6 @@ const ORCHESTRATORS: Readonly<Record<string, OrchestratorDefinition>> = {
       pr_review_commit_push: { fn: (config) => executePRReviewCommitPushPhase(prReviewWorkflowConfig(config)), phaseName: 'pr_review_commit_push' },
     },
   },
-  'plan-build-document': { id: OrchestratorId.PlanBuildDocument, issueType: '/feature', phases: { document: { fn: executeDocumentPhase } } },
 };
 
 /** `agents/<adwId>/` holds real workflows' state too, so the harness clears only the directories of adwIds made up for surface rows. */

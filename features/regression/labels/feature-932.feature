@@ -64,11 +64,10 @@ Feature: adw:none stops every spawn path, a repository's cron defines every ADW 
       `spawn('bunx', … adwMerge.tsx …)` itself;
     • the dependency-closure row names two dependents and lists the opted-out one first. It fails
       for a fix that stops at the first opted-out dependent instead of skipping it;
-    • the late-label opening fails for a fix that reads only the labels the event carried. The
-      docs-index sweep (`adws/triggers/docsIndexSweepDefaults.ts`) files its report issue and only
-      then labels it `hitl` and `adw:none`, so that issue's opening event carries no label. Its
-      "no label applied" also fails for a fix that checks only after the inferred label is
-      written back;
+    • the late-label opening fails for a fix that reads only the labels the event carried. An
+      issue ADW files itself and labels `hitl` and `adw:none` only afterwards opens with no label
+      on its event. Its "no label applied" also fails for a fix that checks only after the
+      inferred label is written back;
     • the other `issues.opened` rows and the cron's fresh-sweep row are GREEN TODAY and must stay
       green. The opened row with `adw:none` beside two classification labels fails for a fix that
       moves the opt-out out of the opened router into a shared check that runs after the router's

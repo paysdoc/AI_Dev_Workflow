@@ -104,7 +104,7 @@ Checked against the code on 2027-01-01, before any change:
 
 ## Divergence
 
-Nothing above is built yet. On 2027-01-01 the code still does everything the Context section describes. This is deliberate for as long as the three issues named under Delivery are open; the section is deleted when the last of them closes.
+The prompt changes and the deletion are built. The one-off trim of `README.md` and `adws/README.md`, done by hand with the owner (the third issue under Delivery), is still open, so both READMEs are longer than this decision intends. The section is deleted when that issue closes.
 
 ## More Information
 

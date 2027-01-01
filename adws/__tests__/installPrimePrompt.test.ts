@@ -60,7 +60,7 @@ describe('prime.md reads the file list, the README and the ADR index, and nothin
     expect(bodyOf(linesOf(PRIME), '## Read')).toEqual(['README.md', 'docs/adr/README.md (when that file exists)']);
   });
 
-  it.each(['adws/README.md', 'conditional_docs'])('does not name %s', (phrase) => {
+  it.each(['adws/README.md'])('does not name %s', (phrase) => {
     expect(linesOf(PRIME).join('\n')).not.toContain(phrase);
   });
 });

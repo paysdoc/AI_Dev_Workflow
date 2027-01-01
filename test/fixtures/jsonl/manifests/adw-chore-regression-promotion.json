@@ -74,19 +74,6 @@
         }
       ]
     },
-    "/document": {
-      "jsonlPath": ".adw-stub-payload.json",
-      "edits": [
-        {
-          "path": ".adw-stub-payload.json",
-          "contents": "[{\"type\":\"text\",\"text\":\"Documentation written.\\napp_docs/feature-promotion-chore-114610-promote-scenario.md\\n\"}]\n"
-        },
-        {
-          "path": "app_docs/feature-promotion-chore-114610-promote-scenario.md",
-          "contents": "# Chore: promote one scenario into the Regression Suite\n\nThe escalated chore's document phase wrote this page.\n"
-        }
-      ]
-    },
     "/pull_request": {
       "jsonlPath": ".adw-stub-payload.json",
       "edits": [

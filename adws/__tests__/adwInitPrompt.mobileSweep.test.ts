@@ -10,7 +10,7 @@ const GRADLE_RUN_BY_TAG = './gradlew :scenarios:test --rerun -Dcucumber.filter.t
 const BDD_FRAMEWORK = 'cucumber-jvm';
 
 describe("the mobile:kotlincm scenario run contract and the Per-Issue Sweep's dry run", () => {
-  const contract = (): string => fencedBlockAfter(stepLines(readLines(ADW_INIT_PATH), 8), `\`${SCENARIO_RUN_CONTRACT_SECTION}\` →`).join('\n');
+  const contract = (): string => fencedBlockAfter(stepLines(readLines(ADW_INIT_PATH), 7), `\`${SCENARIO_RUN_CONTRACT_SECTION}\` →`).join('\n');
 
   it("has the :scenarios test task hand cucumber-jvm every system property the sweep's dry run adds to the run-by-tag command, and says a dry run touches no device", () => {
     const lookup = resolveStepUsageReader(BDD_FRAMEWORK);
@@ -19,7 +19,7 @@ describe("the mobile:kotlincm scenario run contract and the Per-Issue Sweep's dr
     const added = [...dryRun.matchAll(/-D([\w.-]+)=/g)].map((match) => match[1]);
     const text = contract();
 
-    expect(stepLines(readLines(ADW_INIT_PATH), 8).join('\n')).toContain(GRADLE_RUN_BY_TAG);
+    expect(stepLines(readLines(ADW_INIT_PATH), 7).join('\n')).toContain(GRADLE_RUN_BY_TAG);
     expect(added).toEqual(['cucumber.execution.dry-run', 'cucumber.plugin']);
     expect(text).toContain('every `cucumber.*` system property');
     for (const name of [...added, 'cucumber.filter.tags']) expect(text, `the contract names ${name}`).toContain(`\`${name}\``);

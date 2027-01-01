@@ -35,7 +35,6 @@ export type SlashCommand =
   | '/review'
   | '/patch'
   | '/refactor'
-  | '/document'
   | '/find_issue_dependencies'
   | '/extract_dependencies'
   | '/adw_init'

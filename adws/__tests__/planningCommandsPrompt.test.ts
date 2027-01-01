@@ -18,7 +18,7 @@ type PlanningCommand = (typeof COMMANDS)[number];
 const SECTION = '## Behavioural Equivalence';
 const LAYER_SECTION = '## Scenarios and Unit Tests';
 const LAYER_COMMANDS = ['feature', 'bug'] as const;
-const DOCS_INDEX_FREE = ['feature', 'bug', 'chore', 'patch'] as const;
+const PLANNER_PROMPTS = ['feature', 'bug', 'chore', 'patch'] as const;
 
 const VALIDATION_PLACEHOLDER = '<if the plan has a behavioural equivalence step, list the command that runs its comparison; see Behavioural Equivalence above>';
 const NOTES_PLACEHOLDER =
@@ -185,11 +185,10 @@ describe('bug.md plans its unit tests as feature.md does', () => {
   });
 });
 
-describe.each(DOCS_INDEX_FREE)('%s.md', (command) => {
+describe.each(PLANNER_PROMPTS)('%s.md', (command) => {
   it('no longer sends the planner to the conditional docs index', () => {
     const text = readCommand(command);
 
-    expect(text).not.toContain('conditional_docs');
     expect(text).not.toContain('include those documentation files');
   });
 });
