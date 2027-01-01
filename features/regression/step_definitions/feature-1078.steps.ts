@@ -16,7 +16,7 @@ import { requireHarness } from '../support/subprocessHarness.ts';
 import type { RegressionWorld } from './world.ts';
 
 /** `git worktree list --porcelain` separates the worktrees with a blank line and names each one's checked-out branch. */
-function worktreeOfBranch(workspacePath: string, branch: string): string | null {
+export function worktreeOfBranch(workspacePath: string, branch: string): string | null {
   const entries = realGit(workspacePath, 'worktree', 'list', '--porcelain').split('\n\n');
   const entry = entries.map((block) => block.split('\n')).find((lines) => lines.includes(`branch refs/heads/${branch}`));
   return entry?.find((line) => line.startsWith('worktree '))?.slice('worktree '.length) ?? null;

@@ -9,6 +9,7 @@ Create a new plan to resolve the `Bug` using the exact specified markdown `Plan 
 issueNumber: $0 — MUST be a numeric GitHub issue number (e.g., 31, 456). Default: 0
 adwId: $1 — MUST be the alphanumeric ADW workflow ID string (e.g., "init-adw-env-4qugib", "abc123"). Default: `adw-unknown`
 issueJson: $2 — JSON string containing full issue details. Default: `{}`
+parentPrdPath: $3 — path of the file that holds the body of the issue's Parent PRD, relative to the working directory. Default: empty (see `## Parent PRD`)
 
 CRITICAL: $0 is ALWAYS the numeric issue number. $1 is ALWAYS the ADW ID string. Do NOT swap these values.
 Example: if $0=31 and $1=init-adw-env-4qugib, the filename is `issue-31-adw-init-adw-env-4qugib-sdlc_planner-{descriptiveName}.md`
@@ -139,6 +140,15 @@ Read `.adw/commands.md` from the current working directory for the project-speci
 ## Bug
 If the `issueJson` variable contains a valid JSON object with `title` and `body` fields, extract the bug details from it.
 Otherwise, use the text passed as the argument to this command as the bug description directly.
+
+## Parent PRD
+
+`parentPrdPath` is empty unless the issue names a Parent PRD, the PRD Issue it was sliced from, and ADW delivered it. Then it is the path of a file in the working directory that holds the body of that PRD Issue.
+
+- The file is background for the issue, not a second requirement. Read the sections of it that the issue cites, and only as much around them as you need to understand them.
+- Where the issue and the PRD differ, the issue wins. Plan what the issue asks, and nothing that only the PRD asks for.
+- Write into the plan what it needs from the PRD. Do not name the file in the plan: the agents that work from the plan do not receive it.
+- When `parentPrdPath` is empty, plan from the issue alone.
 
 ## Report
 - Summarize the work you've just done in a concise bullet point list.

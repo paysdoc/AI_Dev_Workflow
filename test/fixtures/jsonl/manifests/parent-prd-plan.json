@@ -1,0 +1,26 @@
+{
+  "jsonlPath": ".adw-stub-payload.json",
+  "edits": [
+    {
+      "path": ".adw-stub-payload.json",
+      "contents": "[{\"type\":\"text\",\"text\":\"Parent PRD plan stub: the prompt opened with no command this manifest answers.\\n\"}]\n"
+    }
+  ],
+  "byCommand": {
+    "/install": {
+      "jsonlPath": ".adw-stub-payload.json",
+      "edits": [
+        { "path": ".adw-stub-payload.json", "contents": "[{\"type\":\"text\",\"text\":\"The project context was read.\\n\"}]\n" }
+      ]
+    },
+    "/feature": {
+      "jsonlPath": ".adw-stub-payload.json",
+      "edits": [
+        { "path": ".adw-stub-payload.json", "contents": "[{\"type\":\"text\",\"text\":\"The implementation plan was written.\\n\"}]\n" },
+        { "path": "specs/issue-121001-adw-parent-prd-smoke-121001-sdlc_planner-parent-prd.md", "contents": "# Implementation Plan: parent prd smoke\n\n## Steps\n1. Show the widget count on the dashboard\n" },
+        { "path": "specs/issue-121003-adw-parent-prd-smoke-121003-sdlc_planner-parent-prd.md", "contents": "# Implementation Plan: parent prd smoke\n\n## Steps\n1. Show the widget count on the dashboard\n" },
+        { "path": "specs/issue-121004-adw-parent-prd-smoke-121004-sdlc_planner-parent-prd.md", "contents": "# Implementation Plan: parent prd smoke\n\n## Steps\n1. Show the widget count on the dashboard\n" }
+      ]
+    }
+  }
+}
