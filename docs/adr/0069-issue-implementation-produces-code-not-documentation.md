@@ -102,10 +102,6 @@ Checked against the code on 2027-01-01, before any change:
 * `adw_init.md` lists `.claude/commands/document.md` under `hashInputs`.
 * Eighteen files under `features/`, `adws/__tests__/` and `test/` reference the living docs.
 
-## Divergence
-
-The prompt changes and the deletion are built. The one-off trim of `README.md` and `adws/README.md`, done by hand with the owner (the third issue under Delivery), is still open, so both READMEs are longer than this decision intends. The section is deleted when that issue closes.
-
 ## More Information
 
 * Supersedes [ADR-0044](0044-living-docs-per-module.md) and [ADR-0053](0053-docs-index-health-gate-and-sweep.md) in whole.
