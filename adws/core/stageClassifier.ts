@@ -40,7 +40,6 @@ export function classifyStage(stage: WorkflowStage): StageClass {
     case 'build_running':
     case 'test_running':
     case 'review_running':
-    case 'document_running':
     case 'install_running':
       return 'active';
 
@@ -80,16 +79,10 @@ export function classifyStage(stage: WorkflowStage): StageClass {
     case 'stack_incoherent':
     case 'review_passed':
     case 'review_patching':
-    case 'document_completed':
-    case 'document_failed':
     case 'token_limit_recovery':
     case 'compaction_recovery':
     case 'test_compaction_recovery':
     case 'plan_validating':
-    case 'plan_validated':
-    case 'plan_resolving':
-    case 'plan_resolved':
-    case 'plan_validation_failed':
     case 'plan_aligning':
     case 'plan_aligned':
     case 'install_completed':

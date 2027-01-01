@@ -48,7 +48,6 @@ key phases, with happy / error / edge variants marked only where they meaningful
 | 30 | adwSdlc | cron probe — dispatch | happy | G4, G7, W10, T2, T5 | Cron sweep finds one eligible issue and dispatches; comment posted |
 | 31 | adwPlan | orchestratorLock — acquired | happy | G4, G5, G11, W1, T6, T5 | Lock acquired at start, released on success; exit 0 |
 | 32 | adwBuild | orchestratorLock — re-entry | edge | G4, G6, G11, W1, T5 | Lock already held; orchestrator detects concurrent execution and exits non-zero |
-| 33 | adwReview | planValidationPhase | happy | G3, G4, G9, G11, W1, T1, T5 | Plan validation phase runs before review; state updated |
 | 34 | adwReview | alignmentPhase | happy | G3, G4, G9, G11, W1, T1, T5 | Alignment phase ensures plan / implementation agreement |
 | 35 | adwMerge | depauditSetup | happy | G3, G4, G9, G11, W1, T1, T5 | Dep-audit setup phase runs as precursor to merge checks |
 

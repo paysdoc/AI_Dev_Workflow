@@ -6,7 +6,7 @@ import { AgentStateManager } from '../../core/agentState';
 import { AGENTS_STATE_DIR } from '../../core/config';
 import type { RecoveryState, WorkflowStage } from '../../types/workflowTypes';
 import { detectRecoveryState } from '../../core/workflowCommentParsing';
-import { ParkReason, buildParkComment } from '../../forge/parkComment';
+import { ParkReason, buildParkComment, type PlanReadingPhase } from '../../forge/parkComment';
 import { getPlanFilePath } from '../../agents';
 import { parkIfPlanLost, planCreatedByEarlierRun, type LostPlanGateConfig } from '../lostPlanGate';
 
@@ -100,7 +100,7 @@ describe('parkIfPlanLost — a run that has not planned yet', () => {
 describe('parkIfPlanLost — a run resumed after the plan was created', () => {
   const recoveryState = resumedAfter('build_running', EARLIER_PLAN_PATH);
 
-  function park(config: LostPlanGateConfig, phase: 'plan' | 'plan validation' | 'build' = 'build'): void {
+  function park(config: LostPlanGateConfig, phase: PlanReadingPhase = 'build'): void {
     expect(() => parkIfPlanLost(config, phase)).toThrow(ExitSignal);
   }
 
@@ -115,12 +115,12 @@ describe('parkIfPlanLost — a run resumed after the plan was created', () => {
     const commentOnIssue = vi.fn();
     const config = makeConfig(recoveryState, commentOnIssue);
 
-    park(config, 'plan validation');
+    park(config, 'plan');
 
     expect(commentOnIssue).toHaveBeenCalledTimes(1);
     expect(commentOnIssue).toHaveBeenCalledWith(
       ISSUE_NUMBER,
-      buildParkComment(adwId, { reason: ParkReason.WorktreeLost, phase: 'plan validation', worktreePath: config.worktreePath, planPath: EARLIER_PLAN_PATH }),
+      buildParkComment(adwId, { reason: ParkReason.WorktreeLost, phase: 'plan', worktreePath: config.worktreePath, planPath: EARLIER_PLAN_PATH }),
     );
   });
 

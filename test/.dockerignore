@@ -6,7 +6,6 @@ node_modules/
 .git/
 projects/
 specs/
-app_docs/
 .env
 .env.*
 *.log

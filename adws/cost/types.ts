@@ -89,7 +89,7 @@ export interface PhaseCostRecord {
   /** The ADW workflow run identifier (adwId). */
   readonly workflowId: string;
   readonly issueNumber: number;
-  /** Phase name: 'plan' | 'build' | 'test' | 'pr' | 'review' | 'document' | 'scenario'. */
+  /** Phase name: 'plan' | 'build' | 'test' | 'pr' | 'review' | 'scenario'. */
   readonly phase: string;
   /** Model identifier as reported by the Claude CLI (e.g. 'claude-opus-4-5'). */
   readonly model: string;

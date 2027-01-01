@@ -2,27 +2,10 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 import { AGENTS_STATE_DIR, LOGS_DIR } from '../../../adws/core/config.ts';
-import type { RepoIdentity } from '../../../adws/types/agentTypes.ts';
 import type { OrchestratorProcess } from './feature-959-processes.ts';
 
 /** Only feature-959 carries this tag; the flagged feature-908 and feature-912 rows run under their own harness. */
 export const OWN_ROWS = '@dead-orchestrator-takeover';
-
-/** The workflow a scenario seeds for one issue, and the process that stands in for its orchestrator. */
-export interface Workflow {
-  readonly adwId: string;
-  readonly issueNumber: number;
-  readonly script: string;
-  readonly branchName: string;
-  readonly repoIdentity: RepoIdentity;
-  /** Set once a step starts the orchestrator's stand-in process, dead or alive. */
-  process: OrchestratorProcess | null;
-}
-
-export interface WorktreeReset {
-  readonly worktreePath: string;
-  readonly branch: string;
-}
 
 export const s: {
   usedAdwIds: Set<string>;
@@ -31,14 +14,8 @@ export const s: {
   seededLogs: Set<string>;
   nonExecutableCli: string;
   launchStartedAt: number;
-  workflows: Map<string, Workflow>;
   processes: OrchestratorProcess[];
   issues: Set<number>;
-  resets: WorktreeReset[];
-  boundaryWrapped: boolean;
-  gitDir: string;
-  triggerArmed: boolean;
-  triggerFired: boolean;
   savedQueueRaw: string | null;
   savedAuthGate: string | null;
   /** The PR review a row runs in this process, and the release that ends its lifecycle. */
@@ -50,14 +27,8 @@ export const s: {
   seededLogs: new Set(),
   nonExecutableCli: '',
   launchStartedAt: 0,
-  workflows: new Map(),
   processes: [],
   issues: new Set(),
-  resets: [],
-  boundaryWrapped: false,
-  gitDir: '',
-  triggerArmed: false,
-  triggerFired: false,
   savedQueueRaw: null,
   savedAuthGate: null,
   prReview: null,
@@ -70,24 +41,12 @@ export function resetState(): void {
   s.seededLogs = new Set();
   s.nonExecutableCli = '';
   s.launchStartedAt = 0;
-  s.workflows = new Map();
   s.processes = [];
   s.issues = new Set();
-  s.resets = [];
-  s.boundaryWrapped = false;
-  s.gitDir = '';
-  s.triggerArmed = false;
-  s.triggerFired = false;
   s.savedQueueRaw = null;
   s.savedAuthGate = null;
   s.prReview = null;
   s.releasePrReview = null;
-}
-
-export function requireWorkflow(adwId: string): Workflow {
-  const workflow = s.workflows.get(adwId);
-  if (!workflow) throw new Error(`Expected a workflow under adwId "${adwId}" to have been seeded first`);
-  return workflow;
 }
 
 export function removeAdwIdArtefacts(adwId: string): void {

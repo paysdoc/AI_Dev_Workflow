@@ -129,9 +129,9 @@ describe('persistCommitViaPr', () => {
   it('prefixes log lines with the given label', async () => {
     const base = makeFakeBase({ findOpenSweepPr: vi.fn(() => 9) });
 
-    await persistCommitViaPr(() => true, base, 'docsIndexSweep');
+    await persistCommitViaPr(() => true, base, 'siblingSweep');
 
-    expect(base.log).toHaveBeenCalledWith(expect.stringContaining('docsIndexSweep:'), 'info');
+    expect(base.log).toHaveBeenCalledWith(expect.stringContaining('siblingSweep:'), 'info');
   });
 
   it('a merge failure is logged at error, leaving the PR open and reporting nothing landed', async () => {

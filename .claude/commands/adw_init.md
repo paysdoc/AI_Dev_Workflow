@@ -2,7 +2,6 @@
 target: false
 hashInputs:
   - .claude/commands/adw_init.md
-  - .claude/commands/document.md
   - templates/vocabulary.md.template
   - templates/playwright/playwright.config.ts.template
   - templates/playwright/package.json.template
@@ -16,7 +15,7 @@ Analyze the current working directory's codebase and generate the `.adw/` config
 issueNumber: $0 — MUST be a numeric GitHub issue number (e.g., 31, 456). Default: 0
 adwId: $1 — MUST be the alphanumeric ADW workflow ID string (e.g., "init-adw-env-4qugib", "abc123"). Default: `adw-unknown`
 issueJson: $2 — JSON string containing full issue details. Default: `{}`
-frameworkRepoRoot: $3 — Absolute path to the ADW framework repository root. Used by step 6 to locate `templates/playwright/`, by step 7 to locate `templates/claude-settings-starter.json` and by step 8 to locate `templates/vocabulary.md.template`. Default: empty string (skip all three template copies if empty).
+frameworkRepoRoot: $3 — Absolute path to the ADW framework repository root. Used by step 5 to locate `templates/playwright/`, by step 6 to locate `templates/claude-settings-starter.json` and by step 7 to locate `templates/vocabulary.md.template`. Default: empty string (skip all three template copies if empty).
 
 CRITICAL: $0 is ALWAYS the numeric issue number. $1 is ALWAYS the ADW ID string. $2 is ALWAYS the issue JSON string. $3 is ALWAYS the framework repo root path. Do NOT swap these values.
 Example: if $0=31 and $1=init-adw-env-4qugib, the filename is `issue-31-adw-init-adw-env-4qugib-sdlc_planner-{descriptiveName}.md`
@@ -70,8 +69,8 @@ Example: if $0=31 and $1=init-adw-env-4qugib, the filename is `issue-31-adw-init
      - `## Additional Type Checks` — Extra type checks (if applicable, otherwise "N/A")
      - `## Library Install Command` — Command to install a new library
      - `## Script Execution` — How to run project scripts
-     - `## Run Scenarios by Tag` — Command to run scenarios by tag, using `{tag}` placeholder (values determined by scenario tool detection in step 8)
-     - `## Run Regression Scenarios` — Command to run all `@regression`-tagged scenarios (values determined by scenario tool detection in step 8)
+     - `## Run Scenarios by Tag` — Command to run scenarios by tag, using `{tag}` placeholder (values determined by scenario tool detection in step 7)
+     - `## Run Regression Scenarios` — Command to run all `@regression`-tagged scenarios (values determined by scenario tool detection in step 7)
      - `## Test Directory` — Root directory where the project's unit tests live. Detection rules:
        - If `tests/` exists at the repo root → `tests`
        - If `test/` exists at the repo root → `test`
@@ -85,7 +84,7 @@ Example: if $0=31 and $1=init-adw-env-4qugib, the filename is `issue-31-adw-init
      - `## Suppression Patterns` — The repository owner's own additions to ADW's table of suppression patterns, one pattern per line. ADW's framework table always applies as well, and a line starting with `!` is ignored:
        - **If `.adw/commands.md` already has a `## Suppression Patterns` section, preserve it verbatim — never create, populate or reorder it.** Regenerating `.adw/` on a framework upgrade would otherwise drop the owner's additions.
        - **If the section is absent**, leave it out.
-   - Note: the values for `## Run Scenarios by Tag` and `## Run Regression Scenarios` are the ones step 8 writes, and must be consistent with the scenario tool chosen there (ADW's Playwright project for `web`; the `:scenarios` Gradle module for `mobile:kotlincm`; Cypress, Cucumber or default Cucumber otherwise)
+   - Note: the values for `## Run Scenarios by Tag` and `## Run Regression Scenarios` are the ones step 7 writes, and must be consistent with the scenario tool chosen there (ADW's Playwright project for `web`; the `:scenarios` Gradle module for `mobile:kotlincm`; Cypress, Cucumber or default Cucumber otherwise)
 
 3. **Create `.adw/project.md`**
    - Generate `.adw/project.md` with the following sections:
@@ -106,26 +105,9 @@ Example: if $0=31 and $1=init-adw-env-4qugib, the filename is `issue-31-adw-init
          - `## Android Device Profile` → `pixel_8` (an `avdmanager` device id)
          - `## iOS Device Type` → `com.apple.CoreSimulator.SimDeviceType.iPhone-16` (a `simctl` device type identifier)
          - `## iOS Runtime` → `com.apple.CoreSimulator.SimRuntime.iOS-26-0` (a `simctl` runtime identifier)
-   - Do not add a section that enables or disables unit tests. The only unit-test switch is `unitTests` in `.github/adw.yml` (step 9). If the existing `.adw/project.md` has such a section, leave it out.
+   - Do not add a section that enables or disables unit tests. The only unit-test switch is `unitTests` in `.github/adw.yml` (step 8). If the existing `.adw/project.md` has such a section, leave it out.
 
-4. **Create `.adw/conditional_docs.md`**
-   - If `.adw/conditional_docs.md` already exists and is not empty, leave it unchanged and skip the rest of this step. `/document` maintains it, and its `Owns:` and `Decisions:` blocks cannot be regenerated from the code.
-   - Generate `.adw/conditional_docs.md` with conditional documentation entries based on the project structure
-   - Include `README.md` with relevant conditions
-   - Include any documentation directories found in the project
-   - If the project has distinct modules or sub-packages, create conditions for each
-   - For each entry, include an `Owns:` glob block listing the file globs the entry covers (e.g., `adws/vcs/**`). This makes future `/document` runs route convergently to the right entry instead of appending a duplicate.
-   - The `Conditions:` lines must be **descriptive enough to support semantic routing**: name the module's responsibility in plain language (e.g., `When working on the VCS worktree management module`), not just a file path. `/document` routes by semantic match against this text when no glob matches the touched file.
-   - New-format entry shape:
-     ```md
-     - app_docs/feature-xxx.md
-       - Owns:
-         - <glob covering the module's files>
-       - Conditions:
-         - When working on the <module name and responsibility description>
-     ```
-
-5. **Create `.adw/providers.md`**
+4. **Create `.adw/providers.md`**
    - Detect the code host from the git remote URL:
      - `github.com` → `github`
      - `gitlab.com` → `gitlab`
@@ -139,8 +121,8 @@ Example: if $0=31 and $1=init-adw-env-4qugib, the filename is `issue-31-adw-init
      - `## Issue Tracker URL` — Same as code host URL
      - `## Issue Tracker Project Key` — Empty (user fills in for Jira/Linear)
 
-6. **Install ADW's Playwright project (`web` only)**
-   - Skip this step when the application type written in step 3 is not `web`, and report `not applicable (<type>)` in step 11. If `$3` (`frameworkRepoRoot`) is empty (legacy invocation without framework repo root), skip it and log a warning in the step 11 report that this repository's scenarios cannot run — same convention as the vocabulary template copy in step 8.
+5. **Install ADW's Playwright project (`web` only)**
+   - Skip this step when the application type written in step 3 is not `web`, and report `not applicable (<type>)` in step 10. If `$3` (`frameworkRepoRoot`) is empty (legacy invocation without framework repo root), skip it and log a warning in the step 10 report that this repository's scenarios cannot run — same convention as the vocabulary template copy in step 7.
    - The project is a self-contained Node project in `features/`, installed even when the application itself is not a Node application. It never touches the application's own package management.
    - Any e2e setup the repository already has elsewhere (its own Playwright, Cypress or Cucumber configuration, tests and dependencies) is left exactly as it is, and ADW does not use it.
    - Run the following via the Bash tool, from the repository root:
@@ -157,7 +139,7 @@ Example: if $0=31 and $1=init-adw-env-4qugib, the filename is `issue-31-adw-init
    - Install the packages and the browser: `(cd features && npm install --no-audit --no-fund && npx playwright install chromium)`. The upgrade runs the same command again after this step. It writes `features/package-lock.json`: every ADW worktree installs from that lockfile with `npm ci`, so commit it together with `features/package.json`, `features/playwright.config.ts` and `features/.gitignore`. `features/.gitignore` keeps `node_modules/` and the generated tests (`.features-gen/`) out of git.
    - Never edit `features/playwright.config.ts` afterwards, never add a `webServer` block to it, and never convert or delete existing step definitions: the owner decides what to rewrite.
 
-7. **Copy Starter Guardrails Settings**
+6. **Copy Starter Guardrails Settings**
    - If `$3` (`frameworkRepoRoot`) is non-empty and the target repo does NOT already have a `.claude/settings.json`, copy the canonical deny-only starter guardrails template verbatim so the repo owner's own interactive Claude Code sessions get a sensible deny list (recursive-force `rm`, force-push, `.env` secrets) without the owner having to author one from scratch:
      ```bash
      if [ -n "$3" ] && [ ! -f .claude/settings.json ]; then
@@ -170,11 +152,11 @@ Example: if $0=31 and $1=init-adw-env-4qugib, the filename is `issue-31-adw-init
    - Append a `## Agent Guardrails` section to `.adw/project.md` (created in step 3) reflecting the outcome:
      - If copied: note that ADW copied a starter deny-only guardrail file into the repo during initialization (the owner's to edit or delete), that its `Read(!**/.env.sample)` / `Read(!**/.env.example)` negation carve-outs rely on UNDOCUMENTED Claude Code CLI precedence behavior, that the framework verifies this with `scripts/guardrails-probe.ts` (issue #762), and that the probe should be re-run after each Claude Code CLI upgrade to confirm the carve-outs still hold.
      - If skipped (a `.claude/settings.json` already existed): note that the repo already had its own `.claude/settings.json`, so ADW left it untouched and did not apply the starter guardrails template.
-   - If `$3` is empty (legacy invocation without framework repo root), skip the copy and log a warning in the step 11 report — same convention as the vocabulary template copy in step 8.
+   - If `$3` is empty (legacy invocation without framework repo root), skip the copy and log a warning in the step 10 report — same convention as the vocabulary template copy in step 7.
 
-8. **Create `.adw/scenarios.md`**
+7. **Create `.adw/scenarios.md`**
    - Detect the scenario tool from the project's test configuration
-   - If the application type is **`web`**, whatever scenario tooling the repository has (ADW's Playwright project from step 6 runs the scenarios; the repository's own e2e setup is not used):
+   - If the application type is **`web`**, whatever scenario tooling the repository has (ADW's Playwright project from step 5 runs the scenarios; the repository's own e2e setup is not used):
      - `## Scenario Directory` → `features/`
      - `## Run Scenarios by Tag` → `cd features && (test -d node_modules || npm ci) && npx bddgen && npx playwright test --grep "@{tag}\b"`
      - `## Run Regression Scenarios` → `cd features && (test -d node_modules || npm ci) && npx bddgen && npx playwright test --grep "@regression\b"`
@@ -251,15 +233,15 @@ Example: if $0=31 and $1=init-adw-env-4qugib, the filename is `issue-31-adw-init
      mkdir -p features/regression
      if [ -f features/regression/vocabulary.md ]; then echo "vocabulary kept"; else cp "$3/templates/vocabulary.md.template" features/regression/vocabulary.md && echo "vocabulary copied"; fi
      ```
-     An existing `features/regression/vocabulary.md` is left exactly as it is: it is the Regression Suite's registry, which a Promotion extends and an audit prunes, and an upgrade must neither reset it nor migrate its phrases. If `$3` is empty (legacy invocation without framework repo root), skip the copy and log a warning in the step 11 report.
-   - **Draft the observability-surfaces examples block**: only when the command above printed `vocabulary copied`, classify the target repo's stack and replace the placeholder in the materialised `features/regression/vocabulary.md`. When it printed `vocabulary kept`, skip this drafting and report it as skipped in step 11.
+     An existing `features/regression/vocabulary.md` is left exactly as it is: it is the Regression Suite's registry, which a Promotion extends and an audit prunes, and an upgrade must neither reset it nor migrate its phrases. If `$3` is empty (legacy invocation without framework repo root), skip the copy and log a warning in the step 10 report.
+   - **Draft the observability-surfaces examples block**: only when the command above printed `vocabulary copied`, classify the target repo's stack and replace the placeholder in the materialised `features/regression/vocabulary.md`. When it printed `vocabulary kept`, skip this drafting and report it as skipped in step 10.
 
      **Classification rules** (use the analysis already performed in step 1 — do not re-read manifests):
      - **browser-test-equipped** — the application type is `web`, because ADW's Playwright project gives it Playwright; or at least one of `@playwright/test`, `playwright`, `cypress`, `puppeteer`, `webdriverio`, `nightwatch` appears in `devDependencies` of `package.json` (Node), or the equivalent browser-test runner in `requirements.txt`/`pyproject.toml` (Python: `playwright`, `pytest-playwright`, `selenium`), `Gemfile` (Ruby: `capybara`, `selenium-webdriver`), `pom.xml`/`build.gradle` (Java: `selenium-java`, `playwright-java`), or `.csproj`/`packages.config` (.NET: `Microsoft.Playwright`, `Selenium.WebDriver`).
      - **CLI-only** — no browser test runner detected and at least one manifest was parseable.
      - **fallback** — no manifest could be parsed (empty repo, unrecognised stack).
 
-     **Locate the placeholder**: find the literal text `<!-- TODO (slice #3, issue ??):` in `features/regression/vocabulary.md`, between the `## Observability Surfaces (Examples)` heading and `## Execution at a Real Boundary`. Use the Edit tool with `old_string` set to the full placeholder comment and `new_string` set to the block body below. If the placeholder is not present in the copied template, skip and log a warning in step 11.
+     **Locate the placeholder**: find the literal text `<!-- TODO (slice #3, issue ??):` in `features/regression/vocabulary.md`, between the `## Observability Surfaces (Examples)` heading and `## Execution at a Real Boundary`. Use the Edit tool with `old_string` set to the full placeholder comment and `new_string` set to the block body below. If the placeholder is not present in the copied template, skip and log a warning in step 10.
 
      **Browser-test-equipped block** (`new_string`):
      ```
@@ -303,7 +285,7 @@ Example: if $0=31 and $1=init-adw-env-4qugib, the filename is `issue-31-adw-init
      Note: the stack could not be classified automatically; refine this list as your test surfaces solidify.
      ```
 
-9. **Create `.github/adw.yml` (only if absent)**
+8. **Create `.github/adw.yml` (only if absent)**
    - Create `.github/adw.yml` only when it does not already exist. Never overwrite an existing file — it carries durable operator policy that survives regeneration, including the `unitTests` switch.
    - Run the following via the Bash tool:
      ```bash
@@ -329,7 +311,7 @@ EOF
      ```
    - IMPORTANT: the heredoc content above MUST stay byte-identical to `ADW_YML_TEMPLATE` in `adws/core/adwYmlConfig.ts`; `adws/__tests__/adwInitPrompt.test.ts` compares them.
 
-10. **Add the Comments entry to the coding guidelines**
+9. **Add the Comments entry to the coding guidelines**
    - Use `.adw/coding_guidelines.md` if it exists; otherwise `guidelines/coding_guidelines.md` if it exists; otherwise create `.adw/coding_guidelines.md` containing a `# Coding Guidelines` heading.
    - The entry, verbatim:
      ```md
@@ -339,9 +321,9 @@ EOF
    - Where the file asks for comments or JSDoc to explain non-obvious logic (the instruction this entry replaces), remove that clause and keep the rest of its line.
    - Change nothing else in the file.
 
-11. **Report**
-   - List all files created (`commands.md`, `project.md`, `conditional_docs.md`, `providers.md`, `scenarios.md`, `features/regression/vocabulary.md` when copied, `.github/adw.yml` when created, and the coding guidelines file when created)
-   - Playwright project (step 6): `not applicable (<type>)`, or each of `features/playwright.config.ts`, `features/package.json` and `features/.gitignore` as `written`, `kept` or `appended`, plus the outcome of `npm install` and of the browser install. If the step was skipped for an empty `$3`, note the warning that this repository's scenarios cannot run.
+10. **Report**
+   - List all files created (`commands.md`, `project.md`, `providers.md`, `scenarios.md`, `features/regression/vocabulary.md` when copied, `.github/adw.yml` when created, and the coding guidelines file when created)
+   - Playwright project (step 5): `not applicable (<type>)`, or each of `features/playwright.config.ts`, `features/package.json` and `features/.gitignore` as `written`, `kept` or `appended`, plus the outcome of `npm install` and of the browser install. If the step was skipped for an empty `$3`, note the warning that this repository's scenarios cannot run.
    - Summarize the detected project type and key configuration choices
    - Note the `## Application Type` written to `.adw/project.md`: the value, and whether it was detected or preserved; or `left out — detection could not decide (the next ADW run parks the issue with missing_application_type)`.
    - Note both `## Per-Issue Scenario Directory` and `## Regression Scenario Directory` sections written to `scenarios.md`
@@ -350,7 +332,7 @@ EOF
    - For `mobile:kotlincm`: the `## Scenario Run Contract` written to `scenarios.md`; each of `## Android System Image`, `## Android Device Profile`, `## iOS Device Type` and `## iOS Runtime` in `project.md` as `default` or `preserved`; and whether the Gradle `## Run Tests` was written, replaced an `N/A`, or a custom command was preserved.
    - Note the `## Run Tests` value written and whether it was seeded (new) or preserved (pre-existing). Because `adw_init.md` is a `hashInputs:` file, any edit to it raises `.adw-version` and triggers `adwUpgrade` to regenerate `.adw/` across all registered target repos — the intended emit-parse coupling propagation for the JUnit report rail (same mechanism issue #578 used for `scenarios.md` sections).
    - Note the `## Test Directory` and `## Test Framework` values written to `commands.md`.
-   - Note whether the starter guardrails `.claude/settings.json` (step 7) was copied or skipped (already present), and that a `## Agent Guardrails` section was written to `.adw/project.md` reflecting that outcome. This edit's presence in `adw_init.md` is what bumps `.adw-version` and fans the starter-settings copy out to every registered target repo on the next upgrade regen (issue #763).
+   - Note whether the starter guardrails `.claude/settings.json` (step 6) was copied or skipped (already present), and that a `## Agent Guardrails` section was written to `.adw/project.md` reflecting that outcome. This edit's presence in `adw_init.md` is what bumps `.adw-version` and fans the starter-settings copy out to every registered target repo on the next upgrade regen (issue #763).
    - `features/regression/vocabulary.md`: `copied` from the template, `kept` (the repository already had its registry, left as it was), or `skipped` for an empty `$3`, with its warning.
    - Examples-block class chosen: `<browser-test-equipped | CLI-only | fallback>`; placeholder replacement: `<succeeded | skipped: <reason>>`.
    - `.github/adw.yml` status: `created` or `already present — left untouched`.

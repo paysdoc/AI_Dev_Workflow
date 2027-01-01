@@ -49,7 +49,6 @@ export function makePhases(diffVerdict: 'regression_possible' | 'safe', reviews:
     executeReviewPhase: scriptedReview(reviews),
     executeReviewPatchCycle: vi.fn(async (_config: unknown, _blockers: Array<{ issueDescription: string }>) => ZERO_COST),
     executeScenarioTestPhase: vi.fn(async () => ({ ...ZERO_COST, scenarioProof: undefined, devServer: nextStart() })),
-    executeDocumentPhase: vi.fn(async () => ZERO_COST),
     executePRPhase: vi.fn(async (cfg: WorkflowConfig) => {
       cfg.ctx.prUrl = PR_URL;
       return ZERO_COST;

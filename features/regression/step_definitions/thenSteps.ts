@@ -1,5 +1,4 @@
 import { Then } from '@cucumber/cucumber';
-import { execFileSync } from 'child_process';
 import { readFileSync, existsSync } from 'fs';
 import { join, resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
@@ -7,8 +6,6 @@ import assert from 'assert';
 import type { RegressionWorld } from './world.ts';
 import type { GitMockInvocation, RecordedRequest } from '../../../test/mocks/types.ts';
 import { readGitMockLog } from '../../../test/mocks/gitMockLog.ts';
-import { getSpawnLockFilePath } from '../../../adws/triggers/spawnGate.ts';
-import { SURFACE_REPO } from '../support/mockForgeProviders.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, '../../..');
@@ -92,18 +89,6 @@ Then(
       this.lastExitCode,
       expectedCode,
       `Expected subprocess exit code ${expectedCode} but got ${this.lastExitCode}`,
-    );
-  },
-);
-
-// `this` is declared so Cucumber reads the issue number as the capture: a real first parameter makes it take the second for a callback.
-Then(
-  'the spawn-gate lock for issue {int} is released',
-  function (this: RegressionWorld, issueNumber: number) {
-    const lockPath = getSpawnLockFilePath(SURFACE_REPO, issueNumber);
-    assert.ok(
-      !existsSync(lockPath),
-      `Expected the spawn-gate lock ${lockPath} to be absent (released), but it is held`,
     );
   },
 );
@@ -312,30 +297,3 @@ Then('the resumed comment is recorded on issue {int} in the target repository {s
   });
   assert.ok(found, `Expected a resumed comment on issue ${issueNumber} in ${repoFullName}. Recorded: ${requests.map((r) => `${r.method} ${r.url}`).join(', ')}`);
 });
-
-Then(
-  'the ADW TypeScript type-check passes',
-  function () {
-    try {
-      // Cucumber runs under `--import tsx`, which tsc does not need, so NODE_OPTIONS is blanked.
-      // tsconfig.json sets `incremental`, which would write tsconfig.tsbuildinfo into the checkout.
-      execFileSync('bunx', ['tsc', '--noEmit', '--incremental', 'false'], { cwd: ROOT, encoding: 'utf-8', env: { ...process.env, NODE_OPTIONS: '' } });
-    } catch (err) {
-      const e = err as { stdout?: string; stderr?: string };
-      assert.fail(`Expected the ADW TypeScript type-check to pass. Output:\n${(e.stdout ?? '') + (e.stderr ?? '')}`);
-    }
-  },
-);
-
-// A bare `/` is alternation in a cucumber expression, so it is escaped.
-Then(
-  'the git\\/gh guard reports no violations',
-  function (this: RegressionWorld) {
-    assert.ok(this.gitGhGuardResult, 'Expected the git/gh guard to have been run first');
-    assert.strictEqual(
-      this.gitGhGuardResult.exitCode,
-      0,
-      `Expected the guard to exit 0. Output:\n${this.gitGhGuardResult.output}`,
-    );
-  },
-);

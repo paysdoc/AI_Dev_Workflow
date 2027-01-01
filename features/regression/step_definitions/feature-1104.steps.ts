@@ -12,12 +12,10 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'fs'
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 
-import { REPO_ROOT } from '../../../adws/core/config.ts';
 import { copyClaudeAssetsToWorktree, ignoreSpecsInWorktree } from '../../../adws/phases/worktreeSetup.ts';
 import { getMockServerState } from '../../../test/mocks/github-api-server.ts';
 import { git, initRepo, newGitContext, writeRepoFile } from '../../regression/step_definitions/feature-930-fixtures.ts';
 import type { RegressionWorld } from '../../regression/step_definitions/world.ts';
-import { commitFileOnBranch } from '../../regression/support/fixtureWorktree.ts';
 import { SURFACE_REPO } from '../../regression/support/mockForgeProviders.ts';
 import { readRuns, writeStandInCli, type InstalledStandIn, type StandInRun } from './feature-1104-cli.ts';
 import { argumentsOf } from './feature-995-prompt.ts';
@@ -96,10 +94,6 @@ function frameworkCommandText(command: string): string {
   return withFrontmatter(`The framework checkout's own text of the ${command} planning command.`);
 }
 
-function olderCommandText(command: string): string {
-  return withFrontmatter(`An older copy of the ${command} planning command, which the branch of the target repository tracks.`);
-}
-
 Before({ tags: OWN_SURFACE_SCENARIO }, function (this: RegressionWorld) {
   resetState();
   const standIn = writeStandInCli();
@@ -136,20 +130,6 @@ Given(
     git(root, 'remote', 'add', 'origin', FRAMEWORK_ORIGIN);
     commands.forEach((command) => writeRepoFile(root, commandFile(command), frameworkCommandText(command)));
     s.framework = { root };
-  },
-);
-
-// The remote of the checked-out codebase names the ADW repository, so the copy treats the worktree of "acme/widgets" as a target repository's.
-Given('the framework checkout is the checked-out ADW codebase', function () {
-  s.framework = { root: REPO_ROOT };
-});
-
-Given(
-  'the branch of the worktree for adwId {string} tracks an older copy of the {string} planning command',
-  function (this: RegressionWorld, adwId: string, command: string) {
-    const text = olderCommandText(command);
-    commitFileOnBranch(requireWorktree(this, adwId), commandFile(command), text, `commands: track an older copy of the ${command} planning command`);
-    s.olderCopies.set(command, text);
   },
 );
 

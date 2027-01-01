@@ -46,9 +46,9 @@ interface TypeMapping {
   readonly names: readonly string[];
 }
 
-const step8 = (): string[] => stepLines(readLines(ADW_INIT_PATH), 8);
-const step11 = (): string[] => stepLines(readLines(ADW_INIT_PATH), 11);
-const realBoundariesBullet = (): string[] => bulletLines(step8(), REAL_BOUNDARIES_BULLET);
+const step7 = (): string[] => stepLines(readLines(ADW_INIT_PATH), 7);
+const step10 = (): string[] => stepLines(readLines(ADW_INIT_PATH), 10);
+const realBoundariesBullet = (): string[] => bulletLines(step7(), REAL_BOUNDARIES_BULLET);
 const isBlank = (line: string): boolean => line.trim() === '';
 
 function codeSpans(line: string): string[] {
@@ -81,17 +81,17 @@ function spelledOutNames(): string[] {
   return list.kind === 'declared' ? list.boundaries.map(({ name }) => name) : [];
 }
 
-/** A `.adw/scenarios.md` with a value under every section step 8 names but `## Real Boundaries`. */
+/** A `.adw/scenarios.md` with a value under every section step 7 names but `## Real Boundaries`. */
 function scenariosMdWithoutRealBoundaries(): string {
-  const headings = step8()
+  const headings = step7()
     .flatMap(codeSpans)
     .filter((span) => span.startsWith('## ') && span !== REAL_BOUNDARIES_HEADING);
   return [...new Set(headings)].map((heading) => `${heading}\nvalue`).join('\n\n');
 }
 
-/** The copy command of step 8, with `$3` replaced by the framework's root as Claude Code substitutes it. */
+/** The copy command of step 7, with `$3` replaced by the framework's root as Claude Code substitutes it. */
 function copyCommand(): string {
-  return fencedBlockAfter(step8(), COPY_BULLET).join('\n').split('$3').join(REPO_ROOT);
+  return fencedBlockAfter(step7(), COPY_BULLET).join('\n').split('$3').join(REPO_ROOT);
 }
 
 describe('adw_init.md writes the Real Boundaries list from the application type', () => {
@@ -146,7 +146,7 @@ describe('adw_init.md writes the Real Boundaries list from the application type'
   });
 
   it('sits outside the mobile:kotlincm branch, whose descriptor bullets the regression suite reads', () => {
-    const lines = step8();
+    const lines = step7();
     const branchStart = lines.findIndex((line) => line.trimStart().startsWith(MOBILE_BRANCH));
     const branchEnd = branchStart + bulletLines(lines, MOBILE_BRANCH).length;
     const bulletStart = lines.findIndex((line) => line.trimStart().startsWith(REAL_BOUNDARIES_BULLET));
@@ -155,17 +155,17 @@ describe('adw_init.md writes the Real Boundaries list from the application type'
     expect(realBoundariesBullet().filter((line) => line.trimStart().startsWith('- `## '))).toEqual([]);
   });
 
-  it('reports the Real Boundaries outcome in step 11', () => {
-    const report = step11().find((line) => line.includes(`\`${REAL_BOUNDARIES_HEADING}\``));
+  it('reports the Real Boundaries outcome in step 10', () => {
+    const report = step10().find((line) => line.includes(`\`${REAL_BOUNDARIES_HEADING}\``));
 
-    expect(report, 'step 11 reports the ## Real Boundaries section').toBeDefined();
+    expect(report, 'step 10 reports the ## Real Boundaries section').toBeDefined();
     for (const outcome of ['`written`', '`preserved`', 'left out']) expect(report).toContain(outcome);
   });
 });
 
 describe('adw_init.md copies the vocabulary template only into a repository that has no registry', () => {
   it('guards every copy of the template with a check that the registry is absent', () => {
-    const copies = step8().filter((line) => line.includes(TEMPLATE_COPY));
+    const copies = step7().filter((line) => line.includes(TEMPLATE_COPY));
 
     expect(copies.length).toBeGreaterThan(0);
     expect(copies.filter((line) => !line.includes(REGISTRY_CHECK))).toEqual([]);
@@ -205,14 +205,14 @@ describe('adw_init.md copies the vocabulary template only into a repository that
   });
 
   it('drafts the examples block only into a template it copied in this run', () => {
-    const step = step8().join('\n');
+    const step = step7().join('\n');
 
     expect(step).toContain('printed `vocabulary copied`');
     expect(step).toContain('skip this drafting');
   });
 
   it('locates the examples placeholder between the headings the template puts around it', () => {
-    const step = step8().join('\n');
+    const step = step7().join('\n');
     const template = readLines(TEMPLATE_PATH);
     const examples = template.indexOf(EXAMPLES_HEADING);
     const placeholder = template.findIndex((line) => line.startsWith(EXAMPLES_PLACEHOLDER));
@@ -227,10 +227,10 @@ describe('adw_init.md copies the vocabulary template only into a repository that
     expect(template.slice(placeholder + 1, execution).every(isBlank), 'only blank lines between the placeholder and the next heading').toBe(true);
   });
 
-  it('reports whether the registry was copied, kept or skipped in step 11', () => {
-    const report = step11().find((line) => line.trimStart().startsWith(REGISTRY_REPORT));
+  it('reports whether the registry was copied, kept or skipped in step 10', () => {
+    const report = step10().find((line) => line.trimStart().startsWith(REGISTRY_REPORT));
 
-    expect(report, 'step 11 reports features/regression/vocabulary.md').toBeDefined();
+    expect(report, 'step 10 reports features/regression/vocabulary.md').toBeDefined();
     for (const outcome of ['`copied`', '`kept`', '`skipped`']) expect(report).toContain(outcome);
   });
 });

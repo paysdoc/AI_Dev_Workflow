@@ -1,17 +1,14 @@
 /**
  * Novel step definitions for feature-912.feature. Every hook is scoped to
- * `@rate-limit-in-process-wait`, which the feature-910 pause-path rows that guard the
- * enqueue branch never carry, so they run under the pause-queue harness
- * (feature-902-queue.steps.ts), never this one.
+ * `@rate-limit-in-process-wait`.
  *
- * §1 drives the real, pure `decideRateLimitWait` directly. §2-§4 drive the real
- * `runPhase` in-process against a scripted fake phase function, through an injected
- * orchestrator clock (never fake timers — the heartbeat is a real interval timer) and
- * an injected comment-recording seam. §3's candidate/death rows drive the real
+ * §2-§4 drive the real `runPhase` in-process against a scripted fake phase function,
+ * through an injected orchestrator clock (never fake timers — the heartbeat is a real
+ * interval timer) and an injected comment-recording seam. §3's candidate/death rows drive the real
  * `evaluateCandidate` with the real spawn-gate functions and inert stubs for the rest.
  */
 
-import { Given, When, Then, Before, After, setDefaultTimeout, type DataTable } from '@cucumber/cucumber';
+import { Given, When, Then, Before, After, setDefaultTimeout } from '@cucumber/cucumber';
 import assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -28,7 +25,6 @@ import { AgentStateManager } from '../../../adws/core/agentState.ts';
 import { startHeartbeat, stopHeartbeat, type HeartbeatHandle } from '../../../adws/core/heartbeat.ts';
 import { findHungOrchestrators, type HungOrchestrator } from '../../../adws/core/hungOrchestratorDetector.ts';
 import { isProcessLive, getProcessStartTime } from '../../../adws/core/processLiveness.ts';
-import { isAdwComment } from '../../../adws/core/workflowCommentParsing.ts';
 import type { LaunchBoundary } from '../../../adws/core/launchGitContext.ts';
 import {
   CostTracker,
@@ -36,8 +32,8 @@ import {
   type PostIssueComment,
   type PhaseResult,
 } from '../../../adws/core/phaseRunner.ts';
-import { decideRateLimitWait, type WaitClock, type RateLimitWaitDecision } from '../../../adws/core/rateLimitWaitPolicy.ts';
-import { RateLimitError, type RateLimitFacts, type AgentState } from '../../../adws/types/agentTypes.ts';
+import { type WaitClock } from '../../../adws/core/rateLimitWaitPolicy.ts';
+import { RateLimitError, type AgentState } from '../../../adws/types/agentTypes.ts';
 import { readPauseQueue, PAUSE_QUEUE_PATH } from '../../../adws/core/pauseQueue.ts';
 import type { WorkflowConfig } from '../../../adws/phases/workflowInit.ts';
 import {
@@ -109,7 +105,6 @@ interface Wait912World {
   firstWaitBegun: Promise<void>;
   candidateArrivalIssue: number | null;
   candidateDecisionsDuringWaits: CandidateDecision[];
-  lastCandidateDecision: CandidateDecision | null;
   usedAdwIds: Set<string>;
   usedIssues: Set<number>;
   /** Seams for per-issue scenarios: each is off until a Given sets it, and `resetWorld()` turns it off again. */
@@ -134,15 +129,12 @@ const world: Wait912World = {
   firstWaitBegun: Promise.resolve(),
   candidateArrivalIssue: null,
   candidateDecisionsDuringWaits: [],
-  lastCandidateDecision: null,
   usedAdwIds: new Set(),
   usedIssues: new Set(),
   stallFromLastTickMs: 0,
   stallBeforeProbeMs: 0,
   stopHeartbeatAtFirstWait: false,
 };
-
-const policyWorld: { facts: RateLimitFacts; decision: RateLimitWaitDecision | null } = { facts: {}, decision: null };
 
 let savedQueueRaw: string | null = null;
 
@@ -161,14 +153,11 @@ function resetWorld(): void {
   world.firstWaitBegun = new Promise<void>((resolve) => { world.firstWaitBegunResolve = resolve; });
   world.candidateArrivalIssue = null;
   world.candidateDecisionsDuringWaits = [];
-  world.lastCandidateDecision = null;
   world.usedAdwIds = new Set();
   world.usedIssues = new Set();
   world.stallFromLastTickMs = 0;
   world.stallBeforeProbeMs = 0;
   world.stopHeartbeatAtFirstWait = false;
-  policyWorld.facts = {};
-  policyWorld.decision = null;
 }
 
 export function stallFromLastHeartbeatTick(ms: number): void {
@@ -222,50 +211,6 @@ After({ tags: '@rate-limit-in-process-wait' }, async function (this: RegressionW
 function isoToEpochSeconds(iso: string): number {
   return Math.floor(new Date(iso).getTime() / 1000);
 }
-
-// ── §1 THE WAIT POLICY ──────────────────────────────────────────────────────────────
-
-Given('rate-limit facts with a {string} limit that resets at {string}', function (limitType: string, isoTimestamp: string) {
-  policyWorld.facts = { rateLimitType: limitType, resetsAt: isoToEpochSeconds(isoTimestamp) };
-});
-
-Given('rate-limit facts with a {string} limit and no reset time', function (limitType: string) {
-  policyWorld.facts = { rateLimitType: limitType };
-});
-
-Given('rate-limit facts with no limit type and a reset time of {string}', function (isoTimestamp: string) {
-  policyWorld.facts = { resetsAt: isoToEpochSeconds(isoTimestamp) };
-});
-
-Given('rate-limit facts with no limit type and no reset time', function () {
-  policyWorld.facts = {};
-});
-
-When('the rate-limit wait policy decides at {string}', function (isoTimestamp: string) {
-  policyWorld.decision = decideRateLimitWait(policyWorld.facts, new Date(isoTimestamp));
-});
-
-Then('the wait policy decides to wait in-process until {string}', function (isoTimestamp: string) {
-  assert.ok(policyWorld.decision, 'Expected the wait policy to have decided first');
-  assert.strictEqual(policyWorld.decision.kind, 'wait_in_process');
-  const { until } = policyWorld.decision as { kind: 'wait_in_process'; until: Date };
-  assert.strictEqual(new Date(until).getTime(), new Date(isoTimestamp).getTime());
-});
-
-Then('the wait policy decides to enqueue with the reset time {string}', function (isoTimestamp: string) {
-  assert.ok(policyWorld.decision, 'Expected the wait policy to have decided first');
-  assert.strictEqual(policyWorld.decision.kind, 'enqueue');
-  const { resetsAt } = policyWorld.decision as { kind: 'enqueue'; resetsAt?: number };
-  assert.strictEqual(typeof resetsAt, 'number', 'Expected the enqueue decision to carry a resetsAt');
-  assert.strictEqual((resetsAt as number) * 1000, new Date(isoTimestamp).getTime());
-});
-
-Then('the wait policy decides to enqueue with no reset time', function () {
-  assert.ok(policyWorld.decision, 'Expected the wait policy to have decided first');
-  assert.strictEqual(policyWorld.decision.kind, 'enqueue');
-  const { resetsAt } = policyWorld.decision as { kind: 'enqueue'; resetsAt?: number };
-  assert.strictEqual(resetsAt, undefined);
-});
 
 // ── ORCHESTRATOR SETUP (§2-§4) ──────────────────────────────────────────────────────
 
@@ -326,15 +271,6 @@ function requireClock(): Date {
   return world.clockNow;
 }
 
-Given('the {string} phase meets these outcomes, attempt by attempt:', function (phase: string, table: DataTable) {
-  world.scriptedPhaseName = phase;
-  world.phaseScript = table.hashes().map((row): ScriptedOutcome => ({
-    outcome: row['outcome'] as 'rate-limited' | 'succeeds',
-    ...(row['limit type'] ? { rateLimitType: row['limit type'] } : {}),
-    ...(row['resets at'] ? { resetsAt: isoToEpochSeconds(row['resets at']) } : {}),
-  }));
-});
-
 Given(
   'the {string} phase is rejected by {int} five-hour limits in a row, the first resetting at {string} and each later one five hours after the one before, and then succeeds',
   function (phase: string, count: number, firstIso: string) {
@@ -348,14 +284,6 @@ Given(
     world.phaseScript = script;
   },
 );
-
-Given('the orchestrator process dies during its first wait', function () {
-  world.diedDuringFirstWait = true;
-});
-
-Given('a candidate arrives at issue {int} during every wait', function (issueNumber: number) {
-  world.candidateArrivalIssue = issueNumber;
-});
 
 // ── THE PHASE RUNNER'S WHEN ─────────────────────────────────────────────────────────
 
@@ -575,30 +503,11 @@ When('the phase runner runs the {string} phase', async function (phase: string) 
   await driveOrchestratedPhase(phase, false);
 });
 
-When('the phase runner runs the {string} phase anonymously', async function (phase: string) {
-  await driveOrchestratedPhase(phase, true);
-});
-
-When('the next candidate arrives at issue {int}', function (issueNumber: number) {
-  const o = requireOrchestrator();
-  assert.strictEqual(o.issueNumber, issueNumber);
-  world.lastCandidateDecision = evaluateCandidate(
-    { issueNumber, boundary: buildMinimalBoundary(o.worktreePath) },
-    buildCandidateTakeoverDeps(o),
-  );
-});
-
 // ── §2/§3 THEN: ATTEMPTS, WAITS, STAGE, HEARTBEAT, DETECTOR, CANDIDATES ─────────────
 
 Then('the {string} phase ran {int} time(s)', function (phase: string, n: number) {
   void phase;
   assert.strictEqual(world.attemptStarts.length, n);
-});
-
-Then('the orchestrator waited in-process until each of these times, in order:', function (table: DataTable) {
-  const expected = table.hashes().map(r => new Date(r['waits until']).getTime());
-  const actual = world.waitEvents.map(e => e.until.getTime());
-  assert.deepStrictEqual(actual, expected);
 });
 
 Then('the orchestrator waited in-process {int} times, each until the reset time reported by the rejection before it', function (n: number) {
@@ -610,72 +519,8 @@ Then('the orchestrator waited in-process {int} times, each until the reset time 
   });
 });
 
-Then('the orchestrator did not wait in-process', function () {
-  assert.strictEqual(world.waitEvents.length, 0);
-});
-
-Then('no re-run of the {string} phase started before the reset time it waited for', function (phase: string) {
-  void phase;
-  world.waitEvents.forEach((e, i) => {
-    const nextAttemptStart = world.attemptStarts[i + 1];
-    assert.ok(nextAttemptStart !== undefined, `Expected an attempt after wait ${i + 1}`);
-    assert.ok(
-      nextAttemptStart >= e.until.getTime(),
-      `Expected attempt ${i + 2} to start at or after ${e.until.toISOString()}, started at ${new Date(nextAttemptStart).toISOString()}`,
-    );
-  });
-});
-
 Then('the orchestrator never exited', function () {
   assert.strictEqual(world.exited, false, `Expected no process.exit call, but got code ${world.exitCode}`);
-});
-
-Then('the orchestrator exited with code {int}', function (code: number) {
-  assert.strictEqual(world.exited, true, 'Expected process.exit to have been called');
-  assert.strictEqual(world.exitCode, code);
-});
-
-Then(
-  'the state file for adwId {string} recorded workflowStage {string} throughout every wait',
-  function (adwId: string, expectedStage: string) {
-    assert.ok(world.waitEvents.length > 0, `Expected at least one wait for adwId ${adwId}`);
-    for (const e of world.waitEvents) {
-      assert.strictEqual(e.beginState?.workflowStage, expectedStage);
-      assert.strictEqual(e.endState?.workflowStage, expectedStage);
-    }
-  },
-);
-
-Then('the heartbeat advanced lastSeenAt in the state file for adwId {string} during every wait', function (adwId: string) {
-  void adwId;
-  assert.ok(world.waitEvents.length > 0, 'Expected at least one wait');
-  for (const e of world.waitEvents) {
-    const begin = e.beginState?.lastSeenAt ? new Date(e.beginState.lastSeenAt).getTime() : -Infinity;
-    const end = e.endState?.lastSeenAt ? new Date(e.endState.lastSeenAt).getTime() : -Infinity;
-    assert.ok(end > begin, `Expected lastSeenAt to advance during wait ${e.attempt} (begin=${begin}, end=${end})`);
-  }
-});
-
-Then('the hung-orchestrator detector did not report adwId {string} at the end of any wait', function (adwId: string) {
-  assert.ok(world.waitEvents.length > 0, 'Expected at least one wait');
-  for (const e of world.waitEvents) {
-    assert.ok(!e.hungAtEnd.some(h => h.adwId === adwId), `Expected adwId ${adwId} not reported hung at the end of wait ${e.attempt}`);
-  }
-});
-
-Then('every candidate that arrived at issue {int} during a wait was deferred to the waiting orchestrator', function (issueNumber: number) {
-  void issueNumber;
-  assert.ok(world.candidateDecisionsDuringWaits.length > 0, 'Expected at least one candidate to have arrived during a wait');
-  for (const decision of world.candidateDecisionsDuringWaits) {
-    assert.strictEqual(decision.kind, 'defer_live_holder');
-    assert.strictEqual((decision as { kind: 'defer_live_holder'; holderPid: number }).holderPid, process.pid);
-  }
-});
-
-Then('the candidate takes the workflow over under adwId {string}', function (adwId: string) {
-  assert.ok(world.lastCandidateDecision, 'Expected "the next candidate arrives" to have run first');
-  assert.strictEqual(world.lastCandidateDecision.kind, 'take_over_adwId');
-  assert.strictEqual((world.lastCandidateDecision as { kind: 'take_over_adwId'; adwId: string }).adwId, adwId);
 });
 
 // ── WAIT COMMENTS ────────────────────────────────────────────────────────────────────
@@ -683,51 +528,6 @@ Then('the candidate takes the workflow over under adwId {string}', function (adw
 function postedFor(issueNumber: number): PostedComment[] {
   return world.posted.filter(p => p.issueNumber === issueNumber);
 }
-
-Then('no wait comment was posted on issue {int}', function (issueNumber: number) {
-  assert.strictEqual(postedFor(issueNumber).length, 0);
-});
-
-Then('exactly {int} wait comment(s) was/were posted on issue {int}', function (n: number, issueNumber: number) {
-  assert.strictEqual(postedFor(issueNumber).length, n);
-});
-
-Then(
-  'the wait comments on issue {int} name these attempts and wait-until times in UTC, in order:',
-  function (issueNumber: number, table: DataTable) {
-    const rows = table.hashes();
-    const comments = postedFor(issueNumber);
-    assert.strictEqual(comments.length, rows.length);
-    rows.forEach((row, i) => {
-      const body = comments[i].body;
-      assert.ok(body.includes(`**Attempt:** ${row['attempt']}`), `Expected attempt ${row['attempt']} in comment ${i}`);
-      assert.ok(body.includes(new Date(row['waits until']).toISOString()), `Expected wait-until ${row['waits until']} in comment ${i}`);
-      assert.match(body, /\(UTC\)/);
-    });
-  },
-);
-
-Then('each wait comment on issue {int} was posted before the wait it announces began', function (issueNumber: number) {
-  const comments = postedFor(issueNumber);
-  assert.strictEqual(comments.length, world.waitEvents.length, 'Expected one wait comment per wait');
-  comments.forEach((c, i) => {
-    assert.ok(c.seq < world.waitEvents[i].seq, `Expected comment ${i} (seq ${c.seq}) to precede wait ${i} (seq ${world.waitEvents[i].seq})`);
-  });
-});
-
-Then('every wait comment on issue {int} says the workflow is waiting for a rate limit to reset', function (issueNumber: number) {
-  const comments = postedFor(issueNumber);
-  assert.ok(comments.length > 0, 'Expected at least one wait comment');
-  for (const c of comments) {
-    assert.match(c.body, /rate[ _-]?limit|five[ _-]?hour|5[ -]?hour|session limit|usage limit/i);
-  }
-});
-
-Then('every wait comment on issue {int} is recognised by ADW as its own comment', function (issueNumber: number) {
-  const comments = postedFor(issueNumber);
-  assert.ok(comments.length > 0, 'Expected at least one wait comment');
-  for (const c of comments) assert.ok(isAdwComment(c.body));
-});
 
 Then('the wait comments on issue {int} carry the attempt numbers 1 to {int}, in order', function (issueNumber: number, n: number) {
   const comments = postedFor(issueNumber);
@@ -739,32 +539,7 @@ Then('the wait comments on issue {int} carry the attempt numbers 1 to {int}, in 
 
 // ── §4 PAUSE QUEUE ───────────────────────────────────────────────────────────────────
 
-function requirePauseEntry(adwId: string) {
-  const entry = readPauseQueue().find(e => e.adwId === adwId);
-  assert.ok(entry, `Expected a pause-queue entry for adwId ${adwId}`);
-  return entry;
-}
-
 Then('the pause queue does not hold adwId {string}', function (adwId: string) {
   const entry = readPauseQueue().find(e => e.adwId === adwId);
   assert.strictEqual(entry, undefined, `Expected no pause-queue entry for adwId ${adwId}`);
-});
-
-Then('the pause queue holds adwId {string} with a {string} limit that resets at {string}', function (adwId: string, limitType: string, isoTimestamp: string) {
-  const entry = requirePauseEntry(adwId);
-  assert.strictEqual(entry.rateLimitType, limitType);
-  assert.ok(entry.resetsAt, `Expected adwId ${adwId}'s entry to carry a resetsAt`);
-  assert.strictEqual(new Date(entry.resetsAt as string).getTime(), new Date(isoTimestamp).getTime());
-});
-
-Then('the pause queue holds adwId {string} with a {string} limit and no reset time', function (adwId: string, limitType: string) {
-  const entry = requirePauseEntry(adwId);
-  assert.strictEqual(entry.rateLimitType, limitType);
-  assert.strictEqual(entry.resetsAt, undefined);
-});
-
-Then('the pause queue holds adwId {string} with no limit type and no reset time', function (adwId: string) {
-  const entry = requirePauseEntry(adwId);
-  assert.strictEqual(entry.rateLimitType, undefined);
-  assert.strictEqual(entry.resetsAt, undefined);
 });

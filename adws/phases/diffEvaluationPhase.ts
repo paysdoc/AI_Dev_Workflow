@@ -37,7 +37,7 @@ function postVerdictComment(
   const verdictEmoji = verdict === 'safe' ? '✅' : '⚠️';
   const outcome = verdict === 'safe'
     ? 'Auto-approving and merging.'
-    : 'Escalating to review → document → auto-merge.';
+    : 'Escalating to review → auto-merge.';
 
   const comment = [
     '## Diff Evaluation',

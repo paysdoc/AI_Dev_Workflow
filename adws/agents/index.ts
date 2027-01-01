@@ -78,10 +78,6 @@ export {
 } from './prAgent';
 
 export {
-  runDocumentAgent,
-} from './documentAgent';
-
-export {
   runScenarioAgent,
 } from './scenarioAgent';
 
@@ -90,18 +86,10 @@ export {
 } from './installAgent';
 
 export {
-  runValidationAgent,
   findScenarioFiles,
-  readScenarioContents,
   type ValidationResult,
   type MismatchItem,
 } from './validationAgent';
-
-export {
-  runResolutionAgent,
-  type ResolutionResult,
-  type ResolutionDecision,
-} from './resolutionAgent';
 
 export {
   runAlignmentAgent,

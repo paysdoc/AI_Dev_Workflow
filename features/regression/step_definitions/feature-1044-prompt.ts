@@ -12,7 +12,7 @@ import { REPO_ROOT } from '../../../adws/core/config.ts';
 import { DEVICE_SOURCE_SECTION_TITLES } from '../../../adws/core/deviceSourceConfig.ts';
 import { parseMarkdownSections, sectionValue } from '../../../adws/core/markdownSections.ts';
 
-import { renderProjectMd, type AdwFiles } from '../../regression/step_definitions/feature-992-adw-files.ts';
+import { type AdwFiles } from '../../regression/step_definitions/feature-992-adw-files.ts';
 
 const ADW_INIT = path.join(REPO_ROOT, '.claude/commands/adw_init.md');
 const MOBILE = 'mobile:kotlincm';
@@ -81,14 +81,14 @@ function fencedBlockAfter(lines: readonly string[], marker: string): string {
   const markerAt = lines.findIndex(line => line.includes(marker));
   const openAt = lines.findIndex((line, index) => index > markerAt && line.trim().startsWith(CODE_FENCE));
   const closeAt = lines.findIndex((line, index) => index > openAt && line.trim().startsWith(CODE_FENCE));
-  assert.ok(markerAt >= 0 && openAt > markerAt && closeAt > openAt, `Expected step 8 of adw_init.md to hold the fenced text of "${marker}"`);
+  assert.ok(markerAt >= 0 && openAt > markerAt && closeAt > openAt, `Expected step 7 of adw_init.md to hold the fenced text of "${marker}"`);
   const indentation = indentOf(lines[openAt]);
   return lines.slice(openAt + 1, closeAt).map(line => line.slice(Math.min(indentation, indentOf(line)))).join('\n');
 }
 
-/** The `## <heading>` → `<value>` bullets of step 8's branch for the type, and the text of the scenario run contract. */
+/** The `## <heading>` → `<value>` bullets of step 7's branch for the type, and the text of the scenario run contract. */
 function scenarioSections(): Map<string, string> {
-  const branch = findBullet(stepOf(8), `- If the application type is **${MOBILE_MARK}**`, 'step 8');
+  const branch = findBullet(stepOf(7), `- If the application type is **${MOBILE_MARK}**`, 'step 7');
   const bullets = branch.flatMap((line): [string, string][] => {
     const bullet = SECTION_BULLET.exec(line);
     return bullet ? [[bullet[1], bullet[2]]] : [];
@@ -98,7 +98,7 @@ function scenarioSections(): Map<string, string> {
 
 function required(sections: ReadonlyMap<string, string>, heading: string): string {
   const value = sections.get(heading);
-  assert.ok(value !== undefined, `Expected step 8 of adw_init.md to give ${MOBILE} a "## ${heading}"`);
+  assert.ok(value !== undefined, `Expected step 7 of adw_init.md to give ${MOBILE} a "## ${heading}"`);
   return value;
 }
 
@@ -124,12 +124,6 @@ function deviceSourcesWrittenOver(found: string): Map<string, string> {
   const preserves = bullet.some(line => line.includes(PRESERVE_VALUE));
   const owner = parseMarkdownSections(found);
   return new Map(DEVICE_SOURCE_HEADINGS.map((heading): [string, string] => [heading, (preserves ? sectionValue(owner, heading) : null) ?? deviceSourceDefault(bullet, heading)]));
-}
-
-/** The ".adw/project.md" the prompt has the agent write, over the one it found in its worktree, for a repository whose owner set the type by hand. */
-export function projectMdWrittenOver(applicationType: string, found: string): string {
-  assert.strictEqual(applicationType, MOBILE, `The prompt's descriptors are read for "${MOBILE}" only`);
-  return renderProjectMd({ applicationType, project: deviceSourcesWrittenOver(found) });
 }
 
 /** The files of ".adw/" the prompt has the agent write for a repository whose owner set the type by hand, and none of its device sources, and that has no manifest. */

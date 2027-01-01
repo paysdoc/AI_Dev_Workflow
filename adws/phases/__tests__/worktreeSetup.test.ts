@@ -161,7 +161,7 @@ describe('verifyAdwRegen', () => {
   it('a worktree whose .adw/ holds exactly the files /adw_init writes → ok:true', () => {
     const adwDir = path.join(verifyDir, '.adw');
     fs.mkdirSync(adwDir, { recursive: true });
-    for (const file of ['commands.md', 'project.md', 'conditional_docs.md', 'providers.md', 'scenarios.md']) {
+    for (const file of ['commands.md', 'project.md', 'providers.md', 'scenarios.md']) {
       fs.writeFileSync(path.join(adwDir, file), `# ${file}\nfixture\n`);
     }
     fs.mkdirSync(path.join(verifyDir, 'features', 'regression'), { recursive: true });
@@ -170,8 +170,8 @@ describe('verifyAdwRegen', () => {
     expect(verifyAdwRegen(verifyDir)).toEqual({ ok: true, missing: [] });
   });
 
-  it('lists exactly the five files /adw_init writes', () => {
-    expect(REQUIRED_ADW_FILES).toEqual(['commands.md', 'project.md', 'conditional_docs.md', 'providers.md', 'scenarios.md']);
+  it('lists exactly the four files /adw_init writes', () => {
+    expect(REQUIRED_ADW_FILES).toEqual(['commands.md', 'project.md', 'providers.md', 'scenarios.md']);
   });
 
   it('missing required .adw/ file → ok:false and reports the file', () => {

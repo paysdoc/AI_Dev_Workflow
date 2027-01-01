@@ -17,9 +17,12 @@
 |------|-----------|-----------------|
 | **Issue** | A unit of work to be processed, regardless of platform (GitHub Issue, Jira issue, GitLab issue) | Work item, ticket, task, card |
 | **Issue Type** | The classification of an Issue as one of `/feature`, `/bug`, `/chore`, or `/pr_review`, determining which Orchestrator handles it | Category, kind, label |
-| **Classification** | The process of determining an Issue's Issue Type, either by regex-matching an explicit ADW Command or by AI-based heuristic | Triage, routing |
+| **Classification** (updated) | The process of deciding whether an Issue is work for ADW and, if it is, its Issue Type. A label on the Issue decides when there is one; otherwise an AI reading of the Issue does. Its outcome is either an Issue Type or an Opt-Out | Triage, routing |
+| **Opt-Out** (new) | The state of an Issue that ADW does not work, shown by the `adw:none` label. A human sets it, or Classification does when the Issue says it is not to be worked or is a PRD Issue. It is not an Issue Type | None type, ignore, skip |
 | **ADW Command** | An explicit slash command (e.g., `/adw_sdlc`, `/adw_plan_build`) embedded in an Issue that overrides Issue Type routing to select a specific Orchestrator | Override command, explicit command |
 | **HITL** | A GitHub label (`hitl`) applied to an Issue to gate auto-merge. The merge gate evaluates `(no hitl on issue) OR (PR is approved)` on every cron tick. When `hitl` is present and the PR is not approved, the orchestrator defers the merge with no state write. When the PR is approved (server-computed `reviewDecision === 'APPROVED'`, or per-reviewer aggregation when no branch protection), the merge proceeds regardless of the label. The label is checked in real time via a fresh API call, not cached from Workflow start. | human-review, manual-merge, hold |
+| **PRD Issue** (new) | An opted-out Issue whose body is a PRD. It is the only place a PRD lives | Parent issue, PRD ticket, epic, PRD file |
+| **Parent PRD** (new) | The PRD Issue an Issue was sliced from, named by the Issue itself. An Issue has at most one | Parent issue, sub-issue link |
 
 ## Agents
 
@@ -51,6 +54,8 @@
 | **Promotion** | Moving a single Per-Issue Scenario into the Regression Suite after a human approved its Promotion Proposal. It is the exception: the Scenario must earn it, and existing and passing is no argument | Graduation, auto-promotion |
 | **Nomination** | The Scenario Agent's claim that a Per-Issue Scenario it wrote guards a behaviour whose breakage would be expensive and that the Regression Suite does not yet guard. At most one per Issue; none is the default | Promotion candidate, suggestion |
 | **Promotion Proposal** | An Issue, not worked by ADW, that gathers a repository's open Nominations and argues for each why it qualifies and how it fits the existing Regression Suite. A human decides it; an unanswered one counts as declined | Promotion issue, promotion request |
+| **Regression Suite Audit** (new) | An Issue, not worked by ADW, listing every Regression Suite Scenario with a keep-or-remove recommendation; the human unticks the Scenarios to remove and closes it as completed. It never expires | Suite review, regression cleanup issue |
+| **Decision Pass** (new) | The run that acts once on each Promotion Proposal or Regression Suite Audit a human has decided, filing the follow-up chore Issue and leaving a decision record. The `issues.closed` webhook starts it at once; the cron reruns it as the safety net, and a per-repository lock keeps the two from both acting | Decision sweep, close handler |
 | **Per-Issue Sweep** | The periodic removal of Per-Issue Scenarios whose Issue has merged, together with the Step Definitions no remaining Scenario uses | Cleanup, scenario sweep |
 | **Scenario Proof** | The proof document the scenario test phase writes from the `@regression` and `@adw-{issueNumber}` runs, which the Review Agent reads | Scenario run, BDD proof |
 | **Plan Validation** | A multi-round process comparing Plan behaviors against Scenario coverage, using Validation and Resolution Agents to reconcile mismatches. No Orchestrator runs it any longer: every Orchestrator with a Scenario Phase runs Alignment instead (ADR-0024). The term stays defined so that older documents remain readable | Plan check, plan verification |

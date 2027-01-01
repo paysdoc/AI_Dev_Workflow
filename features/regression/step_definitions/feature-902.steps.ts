@@ -55,10 +55,6 @@ export function resetFeature902ProbeState(): void {
   world.agentResult = null;
 }
 
-export function getLastProbeClassification(): ProbeClassification | null {
-  return world.lastClassification;
-}
-
 Before({ tags: '(@pause-queue-probe or @adw-907 or @adw-910 or @adw-911 or @pause-queue-reset-time or @pause-queue-ownership or @rate-limit-detection) and not @adw-908 and not @adw-812' }, function () {
   resetFeature902ProbeState();
 });
@@ -82,24 +78,6 @@ When('the rate-limit probe runs', function () {
 Then('the rate-limit probe reports {string}', function (expected: string) {
   const verdict = world.lastClassification?.verdict;
   assert.strictEqual(verdict, expected, `Expected probe outcome "${expected}" but got "${verdict}"`);
-});
-
-function lastProbeCall(): ProbeStubCall {
-  const call = probeStub.calls[probeStub.calls.length - 1];
-  assert.ok(call, 'Expected the rate-limit probe to have invoked its exec seam at least once');
-  return call;
-}
-
-Then('the rate-limit probe requested {string} output from the Claude CLI', function (format: string) {
-  const call = lastProbeCall();
-  const idx = call.args.indexOf('--output-format');
-  assert.ok(idx !== -1, `Expected --output-format among the probe's args: ${JSON.stringify(call.args)}`);
-  assert.strictEqual(call.args[idx + 1], format);
-});
-
-Then('the rate-limit probe requested verbose output from the Claude CLI', function () {
-  const call = lastProbeCall();
-  assert.ok(call.args.includes('--verbose'), `Expected --verbose among the probe's args: ${JSON.stringify(call.args)}`);
 });
 
 /**
@@ -140,10 +118,6 @@ When('the same Claude CLI output is streamed through an agent run', async functi
   // is a few bytes in the OS tmp dir; leaving it behind is the safe tradeoff.
   world.agentResult = await resultPromise;
 });
-
-export function getLastAgentRunResult(): AgentResult | null {
-  return world.agentResult;
-}
 
 Then('the agent run ends rate-limited', function () {
   assert.ok(world.agentResult, 'Expected an agent run to have completed first');

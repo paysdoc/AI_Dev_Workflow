@@ -1,7 +1,7 @@
 /**
  * What the in-process feature-1101 scenarios share. A scenario names one workflow awaiting the merge of one pull request; the
  * Givens then describe `origin`, the scenario runner, the agent and GitHub's answers, and adwMerge runs for real over a real
- * git repository (feature-1100-run.ts). The cron scenario and the subprocess scenario have steps of their own and no state here.
+ * git repository (feature-1100-run.ts). The subprocess scenario has steps of its own and no state here.
  *
  * The `@regression` hooks set up the mock infrastructure. Its git wrapper would turn every fetch and push of the merge run into a
  * no-op, so the merge run takes it off `PATH` (feature-1100-run.ts) and its fetches and pushes reach the fixture's `origin`. What
@@ -31,8 +31,6 @@ export interface Workflow {
   /** Whether the feature branch is on origin yet: the first step that needs it puts it there, off the base branch as it then is. */
   branchPushed: boolean;
   scenarios: readonly ScenarioRow[];
-  /** The branch on origin as each run of adwMerge found it, which is what the commits merged in are counted from. */
-  runs: { readonly branchTipBefore: string }[];
 }
 
 export interface State1101 {

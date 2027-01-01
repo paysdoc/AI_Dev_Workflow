@@ -20,8 +20,3 @@ export function recordInitRun(worktreePath: string): AdwFilesFound {
   runsByWorktree.set(worktreePath, [...(runsByWorktree.get(worktreePath) ?? []), found]);
   return found;
 }
-
-/** What the agent found in each of its runs in the worktree, in order. */
-export function initRunsIn(worktreePath: string): readonly AdwFilesFound[] {
-  return runsByWorktree.get(worktreePath) ?? [];
-}

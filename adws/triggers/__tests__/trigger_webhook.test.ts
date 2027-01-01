@@ -2,15 +2,19 @@
  * The comment path decides nothing about `adw:none` itself: it hands every `## Continue`
  * comment that does not waive a base-branch park to classifyAndSpawnWorkflow, the one function
  * all spawn paths pass through and the one that holds the opt-out. The payload's labels are a
- * snapshot that can be stale, so the webhook must not filter on them.
+ * snapshot that can be stale, so the webhook must not filter on them. A `## Retry` comment goes
+ * to the retry handler, whose deps must carry the event repository's target-repo args: an
+ * orchestrator it relaunches without them would run against the wrong repository.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type * as http from 'http';
+import type { RetryHandlerDeps } from '../retryHandler';
 
-const { classifyAndSpawnWorkflowMock, handleContinueDirectiveMock } = vi.hoisted(() => ({
+const { classifyAndSpawnWorkflowMock, handleContinueDirectiveMock, handleRetryDirectiveMock } = vi.hoisted(() => ({
   classifyAndSpawnWorkflowMock: vi.fn(() => Promise.resolve()),
   handleContinueDirectiveMock: vi.fn<(...args: unknown[]) => boolean>(() => false),
+  handleRetryDirectiveMock: vi.fn<(issueNumber: number, comments: readonly { body: string }[], deps: RetryHandlerDeps) => boolean>(() => true),
 }));
 
 vi.mock('../webhookGatekeeper', () => ({
@@ -23,6 +27,10 @@ vi.mock('../webhookGatekeeper', () => ({
 vi.mock('../continueHandler', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../continueHandler')>()),
   handleContinueDirective: handleContinueDirectiveMock,
+}));
+vi.mock('../retryHandler', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../retryHandler')>()),
+  handleRetryDirective: handleRetryDirectiveMock,
 }));
 vi.mock('../../forge/workflowCommentsBase', () => ({ isAdwRunningForIssue: vi.fn(() => Promise.resolve(false)) }));
 vi.mock('../issueEligibility', () => ({ checkIssueEligibility: vi.fn(() => Promise.resolve({ eligible: true })) }));
@@ -68,6 +76,7 @@ describe('dispatchWebhookEvent — issue_comment', () => {
   beforeEach(() => {
     classifyAndSpawnWorkflowMock.mockClear();
     handleContinueDirectiveMock.mockReset();
+    handleRetryDirectiveMock.mockClear();
     fetchComments.mockReset();
     vi.stubEnv('GITHUB_WEBHOOK_SECRET', '');
   });
@@ -126,6 +135,25 @@ describe('dispatchWebhookEvent — issue_comment', () => {
 
       expect(response).toEqual({ status: 'ignored' });
       expect(fetchComments).not.toHaveBeenCalled();
+      expect(handleContinueDirectiveMock).not.toHaveBeenCalled();
+      expect(classifyAndSpawnWorkflowMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('## Retry and the retry handler', () => {
+    it('hands a ## Retry comment to the retry handler once, with deps carrying the target-repo args of the event repository', async () => {
+      const comments = [{ body: '**ADW ID:** `adw-paused`' }, { body: '## Retry' }];
+      fetchComments.mockReturnValue(comments);
+
+      const response = dispatchComment(82, [], '## Retry');
+      await settle();
+
+      expect(handleRetryDirectiveMock).toHaveBeenCalledOnce();
+      expect(handleRetryDirectiveMock).toHaveBeenCalledWith(82, comments, expect.objectContaining({ targetRepoArgs: TARGET_ARGS }));
+      const [, , deps] = handleRetryDirectiveMock.mock.calls[0];
+      expect(deps.targetRepoArgs).toEqual(TARGET_ARGS);
+      expect(deps.targetRepoArgs).toContain('acme/target');
+      expect(response).toEqual({ status: 'retry_reset', issue: 82 });
       expect(handleContinueDirectiveMock).not.toHaveBeenCalled();
       expect(classifyAndSpawnWorkflowMock).not.toHaveBeenCalled();
     });

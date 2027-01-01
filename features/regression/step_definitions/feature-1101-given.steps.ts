@@ -11,11 +11,11 @@ import { rmSync } from 'fs';
 import { AgentStateManager } from '../../../adws/core/agentState.ts';
 import type { RegressionWorld } from '../../regression/step_definitions/world.ts';
 import { assertIsTheConflictAgent, installConflictAgent } from '../../regression/step_definitions/feature-1100-agent.ts';
-import { createRepoFixture, originBranchHolds, SHARED_FILE } from '../../regression/step_definitions/feature-1100-repo.ts';
+import { createRepoFixture, SHARED_FILE } from '../../regression/step_definitions/feature-1100-repo.ts';
 import { OWNER, REPO } from '../../regression/step_definitions/feature-1100-world.ts';
 import { adwConfiguration, FEATURE_FILE, featureFile, stepDefinitionFiles } from './feature-1101-content.ts';
-import { createRecordingForge, mergedAnswers, refusedThenMergedAnswers } from './feature-1101-forge.ts';
-import { baseTipOnOrigin, commitOnBranch, ensureBranchPushed, landOnBase, NO_CONFLICT } from './feature-1101-repo.ts';
+import { createRecordingForge, refusedThenMergedAnswers } from './feature-1101-forge.ts';
+import { commitOnBranch, ensureBranchPushed, landOnBase, NO_CONFLICT } from './feature-1101-repo.ts';
 import { describeScenarios, installStandIn, parseResult, recordLandedCommit, runByTagCommand, type ScenarioRow } from './feature-1101-standin.ts';
 import { assertNamesThe, claimAdwId, requireWorkflow, s } from './feature-1101-world.ts';
 
@@ -40,7 +40,7 @@ Given(
     const repo = createRepoFixture(OWNER, REPO, baseBranch);
     this.cleanup.push(() => rmSync(repo.root, { recursive: true, force: true }));
     const forge = createRecordingForge({ number: pullRequestNumber, state: 'OPEN', sourceBranch: headBranch, targetBranch: baseBranch, labels: [] });
-    s.workflow = { adwId, issueNumber, pullRequestNumber, headBranch, baseBranch, repo, forge, branchPushed: false, scenarios: [], runs: [] };
+    s.workflow = { adwId, issueNumber, pullRequestNumber, headBranch, baseBranch, repo, forge, branchPushed: false, scenarios: [] };
     AgentStateManager.writeTopLevelState(adwId, { adwId, issueNumber, workflowStage: stage, branchName: headBranch });
   },
 );
@@ -49,13 +49,6 @@ Given('{string} on origin holds these commits that the branch {string} does not:
   const workflow = requireBranch(branch, baseBranch);
   ensureBranchPushed(workflow);
   for (const row of table.hashes()) recordLandedCommit(workflow.repo, landOnBase(workflow.repo, row[COMMIT], row[CONFLICTS_IN]));
-});
-
-Given('the branch {string} on origin already holds the tip of {string}', function (branch: string, baseBranch: string) {
-  const workflow = requireBranch(branch, baseBranch);
-  ensureBranchPushed(workflow);
-  const tip = baseTipOnOrigin(workflow.repo);
-  assert.ok(originBranchHolds(workflow.repo, branch, tip), `Expected "${branch}" on origin to hold the tip of "${baseBranch}" (${tip})`);
 });
 
 Given(
@@ -92,18 +85,6 @@ Given(
     commitOnBranch(workflow.repo, branch, files, 'Add the scenarios');
   },
 );
-
-Given('the repository has no scenarios configured', function () {
-  const workflow = requireWorkflow();
-  ensureBranchPushed(workflow);
-  commitOnBranch(workflow.repo, workflow.headBranch, adwConfiguration(null), 'Add the ADW configuration');
-});
-
-Given('GitHub merges pull request {int} when asked', function (pullRequestNumber: number) {
-  const workflow = requireWorkflow();
-  assertNamesThe('pull request', workflow.pullRequestNumber, pullRequestNumber);
-  workflow.forge.script.answers = mergedAnswers();
-});
 
 Given(
   'GitHub refuses the first call to merge pull request {int} with {string} and merges it when asked again',

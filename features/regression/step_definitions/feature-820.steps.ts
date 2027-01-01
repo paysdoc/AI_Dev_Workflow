@@ -445,14 +445,6 @@ Then('the boundary\'s code host recorded a comment on pull request {int}', funct
   assert.ok(call, `Expected a commentOnPullRequest call for pull request ${prNumber}`);
 });
 
-Then('the recorded comment on pull request {int} contains {string}', function (prNumber: number, text: string) {
-  const w = world796();
-  const call = w.activeCallLog.find((c) => c.operation === 'commentOnPullRequest' && c.args[0] === prNumber);
-  assert.ok(call, `Expected a commentOnPullRequest call for pull request ${prNumber}`);
-  const body = call!.args[1] as string;
-  assert.ok(body.includes(text), `Expected the recorded comment to contain "${text}", got: ${body}`);
-});
-
 Then('the recording uploader was asked to upload for the repository {string}', function (repoStr: string) {
   const { owner, repo } = splitRepo(repoStr);
   assert.ok(s.uploaderCalls && s.uploaderCalls.length > 0, 'Expected the recording uploader to have been called at least once');
@@ -595,15 +587,6 @@ Given('issue {int} in the recording tracker carries the label {string}', functio
   assert.ok(w.activeFixture, 'Expected provider fixtures to have been set up first');
   w.activeFixture.issueLabels.set(issueNumber, [label]);
 });
-
-Given(
-  'issue {int} in the recording tracker carries the labels {string} and {string}',
-  function (issueNumber: number, label1: string, label2: string) {
-    const w = world796();
-    assert.ok(w.activeFixture, 'Expected provider fixtures to have been set up first');
-    w.activeFixture.issueLabels.set(issueNumber, [label1, label2]);
-  },
-);
 
 When('the trigger classifier classifies issue {int} from that boundary', async function (issueNumber: number) {
   const w = world796();

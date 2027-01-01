@@ -23,6 +23,8 @@ const DIFF_STAT = 'git diff --stat';
 const STRICTER_FIX_RULE = 'Do NOT run other tests or the full test suite';
 const UNCOMMITTED_EDITS =
   "Uncommitted edits outside the plan's steps are not work to continue. Do not extend them, and if one makes a validation command fail, revert it instead of repairing it.";
+const DOCUMENTATION_BODY =
+  'Write no documentation file. What the code cannot say goes in a comment, under the comment rule of the coding guidelines. Update a `README.md` in the same change only when the change alters something that README already states (setup, commands, configuration, user-visible behaviour): edit the existing text in place and never add a section for a single change. Never write to `docs/adr/`.';
 
 interface Prompt {
   readonly name: string;
@@ -60,6 +62,17 @@ const VERIFICATION_RULES: Readonly<Record<string, readonly string[]>> = {
   'forbids polling with sleep': ['do not poll with `sleep`'],
   'forbids re-running a green suite': ['do not re-run a suite that is already green'],
   'forbids stress, fuzz, mutation and benchmark runs': ['stress, fuzz, mutation or benchmark runs'],
+};
+
+const DOCUMENTATION_RULES: Readonly<Record<string, readonly string[]>> = {
+  'writes no documentation file': ['Write no documentation file'],
+  'sends what the code cannot say to a comment': ['goes in a comment', 'comment rule of the coding guidelines'],
+  'updates a README only where it already states what changed, in place': [
+    'only when the change alters something that README already states',
+    'edit the existing text in place',
+    'never add a section for a single change',
+  ],
+  'never writes to docs/adr/': ['Never write to `docs/adr/`'],
 };
 
 const headingOf = (title: string): RegExp => new RegExp(`^#{2,3} (?:\\d+\\. )?${title}$`);
@@ -133,6 +146,26 @@ describe('the ## Verification block is one text in the prompts that build', () =
     expect(lines.filter((line) => headingOf('Verification').test(line))).toEqual([]);
     expect(lines.join('\n')).not.toContain(verificationOf(IMPLEMENT));
     expect(lines.join('\n')).toContain(STRICTER_FIX_RULE);
+  });
+});
+
+describe('the ## Documentation block is one text in the prompts that build', () => {
+  const documentationOf = (prompt: Prompt): string => paragraphsAfter(prompt.lines(), 'Documentation', 1).join('\n');
+
+  it.each([IMPLEMENT, IMPLEMENT_TDD])('$name has exactly one ## Documentation heading', (prompt) => {
+    expect(prompt.lines().filter((line) => line === '## Documentation')).toHaveLength(1);
+  });
+
+  it('implement-tdd/SKILL.md has the paragraph of implement.md, byte for byte', () => {
+    expect(documentationOf(IMPLEMENT_TDD)).toBe(documentationOf(IMPLEMENT));
+  });
+
+  it('implement.md carries the ADR-0069 text', () => {
+    expect(documentationOf(IMPLEMENT)).toBe(DOCUMENTATION_BODY);
+  });
+
+  it.each(Object.entries(DOCUMENTATION_RULES))('implement.md %s', (_rule, phrases) => {
+    expect(missingFrom(documentationOf(IMPLEMENT), phrases), 'phrases the block lacks').toEqual([]);
   });
 });
 

@@ -96,28 +96,6 @@ export function setStartDevServer(files: AdwFiles, command: string, healthCheckP
   files.commands.set(HEALTH_CHECK_PATH, healthCheckPath);
 }
 
-/** The command goes in both files, since `adw_init` writes it to both. */
-export function setRunScenariosByTag(files: AdwFiles, command: string): void {
-  files.commands.set(RUN_BY_TAG, command);
-  files.scenarios.set(RUN_BY_TAG, command);
-}
-
-export function setBddFramework(files: AdwFiles, framework: string, stepDefDirectory: string): void {
-  files.scenarios.set(BDD_FRAMEWORK, framework);
-  files.scenarios.set(STEP_DEF_DIRECTORY, stepDefDirectory);
-}
-
-/** The directory ".adw/scenarios.md" names for feature files. */
-export function scenarioDirectoryOf(files: AdwFiles): string {
-  return files.scenarios.get(SCENARIO_DIRECTORY) ?? '';
-}
-
-/** The directory ".adw/scenarios.md" names for step definitions, with a trailing slash. */
-export function stepDefDirectoryOf(files: AdwFiles): string {
-  const directory = files.scenarios.get(STEP_DEF_DIRECTORY) ?? '';
-  return directory.endsWith('/') ? directory : `${directory}/`;
-}
-
 function render(title: string, sections: ReadonlyMap<string, string>): string {
   return `${[`# ${title}`, ...[...sections].map(([heading, body]) => `## ${heading}\n${body}`)].join('\n\n')}\n`;
 }

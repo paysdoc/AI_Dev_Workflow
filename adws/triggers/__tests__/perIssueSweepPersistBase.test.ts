@@ -117,22 +117,22 @@ describe('prepareSweepBase', () => {
 describe('prepareSweepBase — custom spec', () => {
   it('uses the given spec\'s branch for worktree creation and PR title for openPr', () => {
     const customSpec: SweepPersistSpec = {
-      branch: 'chore/docs-index-sweep',
-      prTitle: 'chore: docs-index sweep',
-      prBody: 'Automated docs-index repair.',
+      branch: 'chore/sibling-sweep',
+      prTitle: 'chore: sibling sweep',
+      prBody: 'Automated sibling sweep.',
     };
-    const mockCtx = makeFakeGitContext({ createWorktreeForNewBranch: vi.fn(() => '/repo/.worktrees/chore-docs-index-sweep') });
+    const mockCtx = makeFakeGitContext({ createWorktreeForNewBranch: vi.fn(() => '/repo/.worktrees/chore-sibling-sweep') });
     const codeHost = makeFakeCodeHost({ getDefaultBranch: vi.fn(() => 'dev') });
 
     const base = prepareSweepBase(makeFakeBoundary(mockCtx, codeHost), customSpec);
 
-    expect(mockCtx.removeWorktree).toHaveBeenCalledWith('chore/docs-index-sweep');
-    expect(mockCtx.createWorktreeForNewBranch).toHaveBeenCalledWith('chore/docs-index-sweep', 'dev');
-    expect(base?.sweepBranch).toBe('chore/docs-index-sweep');
+    expect(mockCtx.removeWorktree).toHaveBeenCalledWith('chore/sibling-sweep');
+    expect(mockCtx.createWorktreeForNewBranch).toHaveBeenCalledWith('chore/sibling-sweep', 'dev');
+    expect(base?.sweepBranch).toBe('chore/sibling-sweep');
 
-    base?.openPr('chore/docs-index-sweep', 'dev');
+    base?.openPr('chore/sibling-sweep', 'dev');
     expect(codeHost.createPullRequest).toHaveBeenCalledWith(
-      expect.objectContaining({ title: 'chore: docs-index sweep', body: 'Automated docs-index repair.' }),
+      expect.objectContaining({ title: 'chore: sibling sweep', body: 'Automated sibling sweep.' }),
     );
   });
 

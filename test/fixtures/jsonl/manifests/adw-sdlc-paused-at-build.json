@@ -59,13 +59,6 @@
         { "path": ".adw-stub-payload.json", "contents": "[{\"type\":\"text\",\"text\":\"{\\\"success\\\":true,\\\"reviewSummary\\\":\\\"The SDLC review found no blockers.\\\",\\\"reviewIssues\\\":[],\\\"screenshots\\\":[]}\"}]\n" }
       ]
     },
-    "/document": {
-      "jsonlPath": ".adw-stub-payload.json",
-      "edits": [
-        { "path": ".adw-stub-payload.json", "contents": "[{\"type\":\"text\",\"text\":\"Documentation written.\\napp_docs/feature-worktree-lost-smoke-107801-worktree-lost.md\\n\"}]\n" },
-        { "path": "app_docs/feature-worktree-lost-smoke-107801-worktree-lost.md", "contents": "# Feature: worktree lost\n\nThe paused-at-build run's document phase wrote this page.\n" }
-      ]
-    },
     "/pull_request": {
       "jsonlPath": ".adw-stub-payload.json",
       "edits": [

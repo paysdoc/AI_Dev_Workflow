@@ -20,7 +20,7 @@ export enum ParkReason {
 }
 
 /** The phases that read the plan by path, and so the ones that can find it gone. */
-export type PlanReadingPhase = 'plan' | 'plan validation' | 'build';
+export type PlanReadingPhase = 'plan' | 'build';
 
 export interface ParkedCheck {
   readonly check: string;
@@ -122,7 +122,7 @@ export function parkDirectives(evidence: ParkEvidence): ParkDirectives {
       return {
         retry:
           'resumes the workflow under the same ADW ID: the scenarios run again on the branch as it is then, the scenario fix loop attempts fixes, ' +
-          `the review and the documentation run again, and the merge re-runs the scenarios if ${base} has moved on again`,
+          `the review runs again, and the merge re-runs the scenarios if ${base} has moved on again`,
         continue: `waives nothing for this park: the failure is this branch combined with ${base}, which only a fix clears, so use \`## Retry\``,
       };
     }

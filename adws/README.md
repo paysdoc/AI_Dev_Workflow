@@ -6,7 +6,7 @@ ADW automates software development by integrating GitHub issues with Claude Code
 
 ### ADW ID
 Each workflow run is assigned a unique 8-character identifier (e.g., `a1b2c3d4`). This ID:
-- Tracks all phases of a workflow (plan → build → test → review → document)
+- Tracks all phases of a workflow (plan → build → test → review)
 - Appears in GitHub comments, commits, and PR titles
 - Creates an isolated workspace at `agents/{adwId}/`
 - Enables resuming workflows and debugging
@@ -73,17 +73,13 @@ bunx tsx adws/adwPlanBuildTestReview.tsx 123
 # Process with review but skip tests (plan + build + review)
 bunx tsx adws/adwPlanBuildReview.tsx 123
 
-# Process with documentation (plan + build + document)
-bunx tsx adws/adwPlanBuildDocument.tsx 123
-
-# Run complete SDLC (plan + build + test + review + document)
+# Run complete SDLC (plan + build + test + review)
 bunx tsx adws/adwSdlc.tsx 123
 
 # Run individual phases
 bunx tsx adws/adwPlan.tsx 123               # Planning phase only
 bunx tsx adws/adwBuild.tsx 123 <adw-id>     # Build phase only (requires existing plan)
 bunx tsx adws/adwTest.tsx [adw-id]          # Testing phase only
-bunx tsx adws/adwDocument.tsx [adw-id]      # Documentation phase only
 bunx tsx adws/adwPatch.tsx 123 [adw-id]     # Direct patch from issue
 
 # Run continuous monitoring (polls every 20 seconds)
@@ -176,23 +172,6 @@ bunx tsx adws/adwPrReview.tsx <issueNumber> <adw-id> [--skip-resolution]
 6. Uploads screenshots to cloud storage
 7. Posts detailed review report
 
-#### adwDocument.tsx - Documentation Phase
-Generates comprehensive documentation using the `/document` skill.
-
-**Usage:**
-```bash
-bunx tsx adws/adwDocument.tsx [adw-id] [--cwd <path>]
-```
-
-**Requirements:**
-- ADW ID (optional, auto-generated if not provided)
-
-**What it does:**
-1. Analyzes git diff against the default branch
-2. Generates technical documentation in `app_docs/`
-3. Updates conditional docs registry
-4. Optionally includes screenshots from review phase
-
 #### adwPatch.tsx - Direct Patch Workflow
 Creates direct patches from GitHub issues without a full plan cycle.
 
@@ -270,20 +249,6 @@ bunx tsx adws/adwPlanBuildReview.tsx <issueNumber> [adw-id]
 
 **Note:** The review runs nothing: the machine gates have decided the checks before it is called, and a gate that cannot be made green ends the run with an error, no review and no pull request. The review judges what a machine cannot: scope, scenario fidelity, the per-issue images of a `web` repository, the coding guidelines and the guidance for the application type.
 
-#### adwPlanBuildDocument.tsx - Plan + Build + Document
-Fast documentation pipeline skipping tests and review.
-
-**Usage:**
-```bash
-bunx tsx adws/adwPlanBuildDocument.tsx <issueNumber> [adw-id]
-```
-
-**Phases:**
-1. Planning (creates implementation spec)
-2. Building (implements solution)
-3. PR creation
-4. Document (generates documentation without screenshots)
-
 #### adwChore.tsx - Chore Pipeline with LLM Diff Gate
 Dedicated chore pipeline with automatic approval guarded by an LLM diff evaluator.
 
@@ -300,7 +265,7 @@ bunx tsx adws/adwChore.tsx <issueNumber> [adw-id]
 5. PR (creates pull request)
 6. Diff Evaluation (Haiku classifies diff as `safe` or `regression_possible`)
    - `safe` → auto-approve + auto-merge
-   - `regression_possible` → review → document → auto-merge; a review that still has blockers after its retries stops at `review_failed` instead (no document, no PR, no approval)
+   - `regression_possible` → review → auto-merge; a review that still has blockers after its retries stops at `review_failed` instead (no PR, no approval)
 
 **Notes:**
 - No scenario writer or plan-scenario alignment on this path
@@ -325,7 +290,7 @@ bunx tsx adws/adwMerge.tsx <issueNumber> <adw-id> [--target-repo owner/repo]
 7. Asks the forge to merge. After a re-run it does so only when both suites are green and the base has not moved on during the run. A base that moved on, or a merge call the forge refuses while the base holds commits the branch lacks, sends the loop back to step 5, and the new commits are brought in and tested again
 8. On success: writes `completed` and posts completion comment
 9. If the merge cannot be completed: posts failure comment, writes `merge_blocked` (`## Retry` returns the workflow to `awaiting_merge`)
-10. If a re-run is red: merges nothing, starts no fix agent, writes `human_gated` with `parkReason: post_merge_bdd_red` and posts one park comment. It lists the merged-in base commits, the files that conflicted and each failing scenario with its error, says that the branch passed on its own and fails combined with the base branch, and gives the remedy: fix by hand and push, or comment `## Retry`. A push alone wakes nothing, so a fix pushed by hand needs `## Retry` as well. `## Retry` re-arms the workflow to `phase_timeout` under the same ADW ID: the resumed `adwSdlc` run skips plan, scenario authoring, alignment, build and PR creation, re-runs install, unit tests, the scenario fix loop, review and document, and ends at `awaiting_merge`, where `adwMerge` runs again. `## Continue` waives nothing for this park
+10. If a re-run is red: merges nothing, starts no fix agent, writes `human_gated` with `parkReason: post_merge_bdd_red` and posts one park comment. It lists the merged-in base commits, the files that conflicted and each failing scenario with its error, says that the branch passed on its own and fails combined with the base branch, and gives the remedy: fix by hand and push, or comment `## Retry`. A push alone wakes nothing, so a fix pushed by hand needs `## Retry` as well. `## Retry` re-arms the workflow to `phase_timeout` under the same ADW ID: the resumed `adwSdlc` run skips plan, scenario authoring, alignment, build and PR creation, re-runs install, unit tests, the scenario fix loop and review, and ends at `awaiting_merge`, where `adwMerge` runs again. `## Continue` waives nothing for this park
 
 **Notes:**
 - Does NOT use `initializeWorkflow()` — reads state directly, no worktree setup
@@ -350,14 +315,12 @@ bunx tsx adws/adwSdlc.tsx <issueNumber> [adw-id]
 4. **Build**: Implements the solution
 5. **Test**: Runs comprehensive test suite
 6. **Review**: Validates implementation vs spec
-7. **Document**: Generates technical and user docs (includes review screenshots)
-8. **PR**: Creates pull request
+7. **PR**: Creates pull request
 
 **Output:**
 - Feature implementation
 - Passing tests
 - Review report with screenshots
-- Complete documentation in `app_docs/`
 
 ## Single-host constraint
 
@@ -401,8 +364,6 @@ on the affected issue. The next cron cycle or webhook event that processes the c
 - Delete `agents/{adwId}/` state directories
 - Clear all ADW GitHub comments on the issue
 - Re-add the issue to the spawn queue so it picks up cleanly on the next cycle
-
-See [`app_docs/feature-9jpn7u-replace-clear-with-cancel.md`](../app_docs/feature-9jpn7u-replace-clear-with-cancel.md) for full implementation details.
 
 **Important:** `## Cancel` only cleans up on the host whose cron or webhook processes the directive first. If split-brain is active, the operator may need to post `## Cancel` a second time after the other host posts its next comment, to ensure both sides settle.
 
@@ -526,10 +487,9 @@ bunx tsx adws/adwPlanBuildTest.tsx 789
 
 ### Run complete SDLC
 ```bash
-# Full SDLC with review and documentation
+# Full SDLC with review
 bunx tsx adws/adwSdlc.tsx 789
-# ADW plans, builds, tests, reviews, and documents the solution
-# Creates comprehensive documentation in app_docs/
+# ADW plans, builds, tests, and reviews the solution
 ```
 
 ### Run individual phases
@@ -626,9 +586,8 @@ Orchestrators combine phases internally, managing state between each step:
 bunx tsx adws/adwPlanBuild.tsx 123              # plan + build
 bunx tsx adws/adwPlanBuildTest.tsx 123           # plan + build + test
 bunx tsx adws/adwPlanBuildReview.tsx 123         # plan + build + review
-bunx tsx adws/adwPlanBuildDocument.tsx 123       # plan + build + document
 bunx tsx adws/adwPlanBuildTestReview.tsx 123     # plan + build + test + review
-bunx tsx adws/adwSdlc.tsx 123                   # plan + build + test + review + document
+bunx tsx adws/adwSdlc.tsx 123                   # plan + build + test + review
 ```
 
 ### Workflow Output Structure
@@ -649,16 +608,7 @@ agents/
     ├── reviewer/                 # Review agent output
     │   ├── raw_output.jsonl
     │   └── review_img/           # Screenshots directory
-    ├── documenter/               # Documentation agent output
-    │   └── raw_output.jsonl
     └── patch_*/                  # Patch resolution attempts
-
-app_docs/                         # Generated documentation
-└── features/
-    └── {feature_name}/
-        ├── overview.md
-        ├── technical-guide.md
-        └── images/
 ```
 
 ## Security Best Practices
@@ -677,8 +627,7 @@ app_docs/                         # Generated documentation
 - `claudeAgent.ts` - Claude Code CLI integration and process spawning
 - `agentProcessHandler.ts` - Agent process lifecycle management (extracted from claudeAgent)
 - `planAgent.ts` - Planning agent implementation
-- `validationAgent.ts` - Validation agent: compares plan behaviors against BDD scenario coverage; outputs structured JSON with aligned/mismatches/summary (not run by any orchestrator; Alignment replaced it)
-- `resolutionAgent.ts` - Resolution agent: reconciles plan/scenario mismatches using the GitHub issue as sole source of truth (not run by any orchestrator; Alignment replaced it)
+- `validationAgent.ts` - `findScenarioFiles` (`@adw-{N}` feature discovery) and the `ValidationResult` shape the scenario fidelity agent returns
 - `buildAgent.ts` - Build/implementation agent
 - `testAgent.ts` - Testing agent with retry coordination
 - `reviewAgent.ts` - Review agent
@@ -686,7 +635,6 @@ app_docs/                         # Generated documentation
 - `gitAgent.ts` - Git operations agent (branch name, commit)
 - `patchAgent.ts` - Patch/quick-fix agent
 - `prAgent.ts` - Pull request creation agent
-- `documentAgent.ts` - Documentation generation agent
 - `jsonlParser.ts` - JSONL output parsing (text, tool calls, progress)
 
 **Core** (`core/`):
@@ -730,13 +678,11 @@ app_docs/                         # Generated documentation
 **Phases** (`phases/`):
 - `autoMergePhase.ts` - Auto-approve and merge PR after review passes (non-fatal, last phase in review orchestrators)
 - `planPhase.ts` - Planning phase implementation
-- `planValidationPhase.ts` - Plan validation phase implementation (compares plan against BDD scenarios; not run by any orchestrator; Alignment replaced it)
 - `buildPhase.ts` - Build phase implementation
 - `scenarioTestPhase.ts` - BDD scenario test phase (runs `@adw-{issueNumber}` and `@regression` scenarios under the dev server the repository declares; a server that does not start is a failed review, and no scenario runs)
 - `declaredDevServer.ts` - The dev server a repository declares in its raw `.adw/commands.md`, read the same way for the baseline and the scenario phase
 - `unitTestPhase.ts` - Unit test phase (opt-in; BDD scenarios moved to scenarioTestPhase)
 - `prPhase.ts` - PR creation phase implementation
-- `documentPhase.ts` - Documentation phase implementation
 - `prReviewPhase.ts` - PR review phase implementation
 - `reviewPhase.ts` - Passive judge review phase (reads scenario proof, no dev server)
 - `reviewRetryLoop.ts` - The review retry loop shared by every review orchestrator: the one owner of the review attempt counter, in which a failed dev-server start is a failed review that reaches the builder as a blocker with the server's output
@@ -750,16 +696,14 @@ All orchestrators use shared CLI utilities from `core/orchestratorCli.ts` and co
 - `adwPlan.tsx` - Planning phase workflow
 - `adwBuild.tsx` - Implementation phase workflow
 - `adwTest.tsx` - Standalone testing workflow
-- `adwDocument.tsx` - Standalone documentation workflow
 - `adwPatch.tsx` - Standalone direct patch workflow
 - `adwPrReview.tsx` - Standalone PR review orchestration
 - `adwMerge.tsx` - Merge orchestrator for `awaiting_merge` handoff
 - `adwPlanBuild.tsx` - Plan + build orchestration
 - `adwPlanBuildTest.tsx` - Plan + build + test orchestration
 - `adwPlanBuildReview.tsx` - Plan + build + review orchestration
-- `adwPlanBuildDocument.tsx` - Plan + build + document orchestration
 - `adwPlanBuildTestReview.tsx` - Plan + build + test + review orchestration
-- `adwSdlc.tsx` - Full SDLC orchestration (plan + build + test + review + document)
+- `adwSdlc.tsx` - Full SDLC orchestration (plan + build + test + review)
 - `adwClearComments.tsx` - Clear ADW comments from GitHub issues
 - `adwRegressionAudit.tsx` - File a one-off Regression Suite audit issue for a repository
 
@@ -807,8 +751,6 @@ Target repositories can provide project-specific configuration in a `.adw/` dire
   - `## Framework Notes` — Framework-specific instructions for the ADW
   - `## Library Install Command` — How to install new libraries
   - `## Script Execution` — How to run project scripts
-
-- **`.adw/conditional_docs.md`** — Defines conditional documentation paths and conditions for the target project's module boundaries; an entry may also carry a `Decisions:` block naming the records in `docs/adr/` that govern its module, mirrored by the doc's `## Decisions` section
 
 - **`.adw/scenarios.md`** — BDD scenario configuration (see [BDD Scenario Configuration](#bdd-scenario-configuration) below)
 

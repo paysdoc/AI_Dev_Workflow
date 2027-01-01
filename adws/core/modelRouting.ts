@@ -27,18 +27,14 @@ export const SLASH_COMMAND_MODEL_MAP: Record<SlashCommand, ModelTier> = {
   '/generate_branch_name': 'sonnet',
   '/commit': 'sonnet',
   '/pull_request': 'sonnet',
-  '/document': 'sonnet',
   '/find_plan_file': 'sonnet',
   '/find_issue_dependencies': 'sonnet',
   '/extract_dependencies': 'haiku',
   '/adw_init': 'sonnet',
   '/scenario_writer': 'opus',
   // no downgrade
-  '/validate_plan_scenarios': 'opus',
-  '/resolve_plan_scenarios': 'opus',
-  // no downgrade
   '/align_plan_scenarios': 'opus',
-  // mirrors validate_plan_scenarios
+  // no downgrade
   '/validate_scenario_fidelity': 'opus',
   '/install': 'sonnet',
   '/diff_evaluator': 'haiku',
@@ -66,18 +62,13 @@ export const SLASH_COMMAND_MODEL_MAP_FAST: Record<SlashCommand, ModelTier> = {
   '/generate_branch_name': 'haiku',
   '/commit': 'haiku',
   '/pull_request': 'haiku',
-  '/document': 'sonnet',
   '/find_plan_file': 'haiku',
   '/find_issue_dependencies': 'haiku',
   '/extract_dependencies': 'haiku',
   '/adw_init': 'haiku',
   '/scenario_writer': 'sonnet',
-  // no downgrade
-  '/validate_plan_scenarios': 'opus',
-  '/resolve_plan_scenarios': 'opus',
-  // no downgrade
   '/align_plan_scenarios': 'sonnet',
-  // mirrors validate_plan_scenarios fast tier
+  // no downgrade
   '/validate_scenario_fidelity': 'opus',
   '/install': 'sonnet',
   '/diff_evaluator': 'haiku',
@@ -114,17 +105,13 @@ export const SLASH_COMMAND_EFFORT_MAP: Record<SlashCommand, ReasoningEffort | un
   '/generate_branch_name': 'low',
   '/commit': 'medium',
   '/pull_request': 'medium',
-  '/document': 'medium',
   '/find_plan_file': 'low',
   '/find_issue_dependencies': 'low',
   '/extract_dependencies': undefined,
   '/adw_init': 'medium',
   '/scenario_writer': 'max',
-  // no downgrade
-  '/validate_plan_scenarios': 'high',
-  '/resolve_plan_scenarios': 'max',
   '/align_plan_scenarios': 'max',
-  // mirrors validate_plan_scenarios effort
+  // no downgrade
   '/validate_scenario_fidelity': 'high',
   '/install': 'medium',
   '/diff_evaluator': undefined,
@@ -152,15 +139,11 @@ export const SLASH_COMMAND_EFFORT_MAP_FAST: Record<SlashCommand, ReasoningEffort
   '/generate_branch_name': undefined,
   '/commit': undefined,
   '/pull_request': undefined,
-  '/document': 'medium',
   '/find_plan_file': undefined,
   '/find_issue_dependencies': undefined,
   '/extract_dependencies': undefined,
   '/adw_init': undefined,
   '/scenario_writer': 'medium',
-  // no downgrade
-  '/validate_plan_scenarios': 'high',
-  '/resolve_plan_scenarios': 'high',
   '/align_plan_scenarios': 'medium',
   '/validate_scenario_fidelity': 'high',
   '/install': 'low',

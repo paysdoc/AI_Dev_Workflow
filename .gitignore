@@ -48,10 +48,8 @@ output.jsonl
 .claude/commands/classify_issue.md
 .claude/commands/clean_local_repo.md
 .claude/commands/commit.md
-.claude/commands/conditional_docs.md
 .claude/commands/correct_output.md
 .claude/commands/diff_evaluator.md
-.claude/commands/document.md
 .claude/commands/extract_dependencies.md
 .claude/commands/feature.md
 .claude/commands/find_issue_dependencies.md
@@ -64,12 +62,10 @@ output.jsonl
 .claude/commands/resolve_conflict.md
 .claude/commands/resolve_failed_scenario.md
 .claude/commands/resolve_failed_test.md
-.claude/commands/resolve_plan_scenarios.md
 .claude/commands/review.md
 .claude/commands/scenario_writer.md
 .claude/commands/test.md
 .claude/commands/tools.md
-.claude/commands/validate_plan_scenarios.md
 .claude/commands/validate_scenario_fidelity.md
 .claude/skills/depaudit-triage/
 .claude/skills/pr-lens/
@@ -81,3 +77,6 @@ output.jsonl
 junit*.xml
 # ADW: copied slash commands (do not commit)
 .claude/commands/generate_step_definitions.md
+# ADW: copied slash commands (do not commit)
+.claude/commands/resolve_plan_scenarios.md
+.claude/commands/validate_plan_scenarios.md

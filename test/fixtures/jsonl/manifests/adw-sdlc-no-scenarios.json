@@ -44,13 +44,6 @@
         { "path": ".adw-stub-payload.json", "contents": "[{\"type\":\"text\",\"text\":\"{\\\"success\\\":true,\\\"reviewSummary\\\":\\\"The SDLC review found no blockers.\\\",\\\"reviewIssues\\\":[],\\\"screenshots\\\":[]}\"}]\n" }
       ]
     },
-    "/document": {
-      "jsonlPath": ".adw-stub-payload.json",
-      "edits": [
-        { "path": ".adw-stub-payload.json", "contents": "[{\"type\":\"text\",\"text\":\"Documentation written.\\napp_docs/feature-sdlc-smoke-113801-sdlc-no-scenarios.md\\n\"}]\n" },
-        { "path": "app_docs/feature-sdlc-smoke-113801-sdlc-no-scenarios.md", "contents": "# Feature: sdlc no scenarios\n\nThe SDLC run's document phase wrote this page.\n" }
-      ]
-    },
     "/pull_request": {
       "jsonlPath": ".adw-stub-payload.json",
       "edits": [

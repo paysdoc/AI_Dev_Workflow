@@ -21,8 +21,6 @@ const SCENARIO_PROMPTS = [
   BUILD_SKILL,
   '.claude/commands/scenario_writer.md',
   '.claude/commands/align_plan_scenarios.md',
-  '.claude/commands/validate_plan_scenarios.md',
-  '.claude/commands/resolve_plan_scenarios.md',
   '.claude/commands/resolve_failed_scenario.md',
   '.claude/commands/validate_scenario_fidelity.md',
   '.claude/commands/review.md',

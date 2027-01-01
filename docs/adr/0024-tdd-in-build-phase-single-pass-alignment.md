@@ -63,7 +63,7 @@ Checked against the code on 2026-09-29:
 
 * `runBuildAgent` (`adws/agents/buildAgent.ts`) sets `useTdd = scenarioFiles.length > 0` and picks `/implement-tdd` or `/implement`.
 * `adwSdlc.tsx`, `adwPlanBuildReview.tsx` and `adwPlanBuildTestReview.tsx` call `executeAlignmentPhase` directly after `runPhasesParallel(..., [executePlanPhase, executeScenarioPhase])`.
-* `executePlanValidationPhase` is still exported from `adws/phases/planValidationPhase.ts`, but `grep executePlanValidationPhase adws/*.tsx` finds no orchestrator that calls it.
+* `adws/phases/planValidationPhase.ts`, `runValidationAgent` and `runResolutionAgent` have been removed, and `grep -rn executePlanValidationPhase adws features` returns nothing.
 * `grep -i ungeneratable .claude/commands/generate_step_definitions.md` returns nothing.
 * `.claude/skills/implement-tdd/` holds `SKILL.md` and the five reference files.
 

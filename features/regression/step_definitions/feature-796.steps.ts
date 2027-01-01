@@ -922,26 +922,12 @@ Then('the upgrade orchestrator did not stop on an existing pull request', functi
   assert.notStrictEqual(w.upgradeResult.reason, 'pr_already_exists');
 });
 
-Then('the boundary\'s issue tracker recorded a comment on issue {int}', function (issueNumber: number) {
-  assertCommentRecorded(issueNumber);
-});
-
 Then('the configuration\'s providers recorded a comment on issue {int}', function (issueNumber: number) {
   assertCommentRecorded(issueNumber);
 });
 
 Then('the non-GitHub tracker recorded a comment on issue {int}', function (issueNumber: number) {
   assertCommentRecorded(issueNumber);
-});
-
-Then('the recorded comment on issue {int} contains {string}', function (issueNumber: number, text: string) {
-  const call = assertCommentRecorded(issueNumber);
-  const body = call.args[1] as string;
-  assert.ok(body.includes(text), `Expected the recorded comment to contain "${text}", got: ${body}`);
-});
-
-Then('the boundary\'s issue tracker recorded no comment', function () {
-  assertNoCommentRecorded();
 });
 
 Then('the configuration\'s providers recorded no comment', function () {
@@ -958,10 +944,6 @@ Then('the configuration\'s providers recorded the label {string} applied to issu
 
 Then('the non-GitHub tracker recorded the label {string} applied to issue {int}', function (label: string, issueNumber: number) {
   assertLabelApplied(issueNumber, label);
-});
-
-Then('the boundary\'s providers recorded no label applied to issue {int}', function (issueNumber: number) {
-  assertNoLabelApplied(issueNumber);
 });
 
 Then('the configuration\'s providers recorded no label applied to issue {int}', function (issueNumber: number) {

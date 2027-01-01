@@ -11,7 +11,6 @@ import * as fs from 'fs';
 
 import { detectWorkersToDeploy, type DetectionOutcome } from './feature-936-pathsFilter.ts';
 import {
-  changedFilesBetween,
   commitOnDefaultBranch,
   createRepository,
   mergeDefaultBranchIntoRelease,
@@ -98,13 +97,6 @@ When(
     runDetection(releaseBranch, 'pushed-commit-only');
   },
 );
-
-Then('a comparison of {string} with the default branch {string} finds no changed file', function (releaseBranch: string, defaultBranch: string) {
-  const repo = repository();
-  assertBranch(releaseBranch, repo.releaseBranch, 'release');
-  assertBranch(defaultBranch, repo.defaultBranch, 'default');
-  assert.deepStrictEqual(changedFilesBetween(repo, `${defaultBranch}...${releaseBranch}`), []);
-});
 
 Then('the change detection marks the {string} Worker for deployment', function (worker: string) {
   const outcome = outcomeOf();

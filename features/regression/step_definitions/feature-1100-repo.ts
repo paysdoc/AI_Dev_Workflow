@@ -75,13 +75,6 @@ export function pushFeatureBranch(fixture: RepoFixture, branch: string): void {
   realGit(maintainerPath, 'checkout', '-q', baseBranch);
 }
 
-/** The base branch moves on without touching a file the branch changed, so the branch is behind it and still merges cleanly. */
-export function addBranchMergingCleanly(fixture: RepoFixture, branch: string): void {
-  pushFeatureBranch(fixture, branch);
-  commitFileOnBranch(fixture.maintainerPath, 'docs/changelog.md', '# changelog\n', 'Add the changelog');
-  realGit(fixture.maintainerPath, 'push', '-q', 'origin', fixture.baseBranch);
-}
-
 /** The base branch moves on by changing the same line of the shared constant as the branch did. */
 export function addBranchConflicting(fixture: RepoFixture, branch: string): void {
   pushFeatureBranch(fixture, branch);

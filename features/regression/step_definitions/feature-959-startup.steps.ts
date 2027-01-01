@@ -15,9 +15,7 @@ import { tmpdir } from 'os';
 import { spawn, type ChildProcess } from 'child_process';
 
 import type { RegressionWorld } from '../../regression/step_definitions/world.ts';
-import { AgentStateManager } from '../../../adws/core/agentState.ts';
 import { AGENTS_STATE_DIR, REPO_ROOT } from '../../../adws/core/config.ts';
-import type { AgentIdentifier } from '../../../adws/types/agentTypes.ts';
 import { s } from './feature-959-world.ts';
 
 const STARTUP_EXIT_WAIT_MS = 45_000;
@@ -75,16 +73,6 @@ Given('the Claude CLI that ADW is configured to run exists but is not executable
   s.nonExecutableCli = cli;
 });
 
-Given(
-  'the execution log of the {string} for adwId {string} already ends with the line {string}',
-  function (orchestrator: string, adwId: string, line: string) {
-    s.usedAdwIds.add(adwId);
-    s.seededLogs.add(adwId);
-    const statePath = AgentStateManager.initializeState(adwId, orchestrator as AgentIdentifier);
-    AgentStateManager.appendLog(statePath, line);
-  },
-);
-
 When(
   'the orchestrator {string} is launched as the cron launches it, for issue {int} under adwId {string} and the target repository {string}, with its output discarded',
   async function (this: RegressionWorld, script: string, issueNumber: number, adwId: string, targetRepo: string) {
@@ -111,24 +99,5 @@ Then(
       startupErrorLineIndex(lines) >= 0,
       `Expected the log of ${orchestrator} for ${adwId} to name the rejected path ${s.nonExecutableCli}, it holds:\n${lines.join('\n')}`,
     );
-  },
-);
-
-Then(
-  'the execution log of the {string} for adwId {string} still holds the line {string}',
-  function (orchestrator: string, adwId: string, line: string) {
-    const lines = readExecutionLogLines(orchestrator, adwId);
-    assert.ok(lines.some((candidate) => candidate.includes(line)), `Expected the log of ${orchestrator} for ${adwId} to keep "${line}", it holds:\n${lines.join('\n')}`);
-  },
-);
-
-Then(
-  'the execution log of the {string} for adwId {string} records the error that stopped its startup, after the line {string}',
-  function (orchestrator: string, adwId: string, line: string) {
-    const lines = readExecutionLogLines(orchestrator, adwId);
-    const earlier = lines.findIndex((candidate) => candidate.includes(line));
-    const error = startupErrorLineIndex(lines);
-    assert.ok(earlier >= 0, `Expected the log of ${orchestrator} for ${adwId} to hold "${line}", it holds:\n${lines.join('\n')}`);
-    assert.ok(error > earlier, `Expected the startup error (line ${error}) after "${line}" (line ${earlier}), the log holds:\n${lines.join('\n')}`);
   },
 );

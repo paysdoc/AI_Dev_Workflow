@@ -43,10 +43,8 @@ export const HARNESS_ORCHESTRATORS: Readonly<Record<string, HarnessOrchestrator>
   'plan-build-test': { script: 'adws/adwPlanBuildTest.tsx', issueType: '/feature', orchestratorId: OrchestratorId.PlanBuildTest },
   'plan-build-review': { script: 'adws/adwPlanBuildReview.tsx', issueType: '/feature', orchestratorId: OrchestratorId.PlanBuildReview },
   'plan-build-test-review': { script: 'adws/adwPlanBuildTestReview.tsx', issueType: '/feature', orchestratorId: OrchestratorId.PlanBuildTestReview },
-  'plan-build-document': { script: 'adws/adwPlanBuildDocument.tsx', issueType: '/feature', orchestratorId: OrchestratorId.PlanBuildDocument },
   patch: { script: 'adws/adwPatch.tsx', issueType: '/feature', orchestratorId: OrchestratorId.Patch },
   merge: { script: 'adws/adwMerge.tsx', issueType: '/feature', orchestratorId: OrchestratorId.Merge },
-  document: { script: 'adws/adwDocument.tsx', issueType: '/feature', orchestratorId: OrchestratorId.Document },
   'pr-review': { script: 'adws/adwPrReview.tsx', issueType: '/pr_review', orchestratorId: OrchestratorId.PrReview },
 };
 

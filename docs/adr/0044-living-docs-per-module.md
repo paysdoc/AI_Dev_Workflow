@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded
 date: 2026-06-17
 recorded: 2026-09-29
 provenance:
@@ -8,7 +8,7 @@ provenance:
   - kind: contemporaneous
     source: specs/issue-609-*.md, specs/issue-610-*.md, specs/issue-611-*.md, specs/issue-612-*.md
 supersedes: []
-superseded-by: ["0053"]
+superseded-by: ["0053", "0069"]
 ---
 
 # One living doc per module, rewritten in place
@@ -69,6 +69,7 @@ The one-entry-per-module property is enforced in CI by `bun run lint:docs-index`
 
 ## More Information
 
+* Superseded in whole by [ADR-0069](0069-issue-implementation-produces-code-not-documentation.md): the living docs, `/document` and the index are removed.
 * Superseded in part by [ADR-0053](0053-docs-index-health-gate-and-sweep.md). The part that no longer holds is the choice to rely on write-time convergence with no periodic backstop. Everything else stands.
 * The migration merged to `dev` on 2026-06-19 (PR #642, commit c7bf098b) according to issue #810.
 * The PRD planned BDD content-assertion scenarios for the prompt. Whether those scenarios still exist was not checked; per-issue scenarios are deleted 14 days after merge ([ADR-0037](0037-tiered-regression-suite-with-fixed-vocabulary.md)).
