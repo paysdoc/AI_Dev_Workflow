@@ -123,7 +123,7 @@ describe('routeIssueOpened', () => {
     const result = await routeIssueOpened(makeParams({ labelNames: ['adw:bug'], issueTitle: 'Fix login' }), deps);
     expect(result.status).toBe('spawned_classified');
     expect(deps.classifyAndSpawn).toHaveBeenCalledOnce();
-    const [, , labelRouting] = vi.mocked(deps.classifyAndSpawn).mock.calls[0]!;
+    const labelRouting = vi.mocked(deps.classifyAndSpawn).mock.calls[0]?.[2];
     expect(labelRouting?.precomputedClassification).toBe('/bug');
     expect(labelRouting?.issueTitle).toBe('Fix login');
     expect(deps.postComment).not.toHaveBeenCalled();
@@ -134,7 +134,7 @@ describe('routeIssueOpened', () => {
     const result = await routeIssueOpened(makeParams({ labelNames: [] }), deps);
     expect(result.status).toBe('spawned_inferred');
     expect(deps.classifyAndSpawn).toHaveBeenCalledOnce();
-    const [, , labelRouting] = vi.mocked(deps.classifyAndSpawn).mock.calls[0]!;
+    const labelRouting = vi.mocked(deps.classifyAndSpawn).mock.calls[0]?.[2];
     expect(labelRouting?.persistInferredLabel).toBe(true);
   });
 
@@ -143,7 +143,7 @@ describe('routeIssueOpened', () => {
     const result = await routeIssueOpened(makeParams({ labelNames: [] }), deps);
     expect(result.status).toBe('opted_out_by_classification');
     expect(deps.classifyAndSpawn).toHaveBeenCalledOnce();
-    const [, , labelRouting] = vi.mocked(deps.classifyAndSpawn).mock.calls[0]!;
+    const labelRouting = vi.mocked(deps.classifyAndSpawn).mock.calls[0]?.[2];
     expect(labelRouting?.persistInferredLabel).toBe(true);
     expect(deps.postComment).not.toHaveBeenCalled();
   });
@@ -158,7 +158,7 @@ describe('routeIssueOpened', () => {
     const deps = makeDeps();
     const result = await routeIssueOpened(makeParams({ labelNames: ['adw:feature'] }), deps);
     expect(result.status).toBe('spawned_classified');
-    const [, , labelRouting] = vi.mocked(deps.classifyAndSpawn).mock.calls[0]!;
+    const labelRouting = vi.mocked(deps.classifyAndSpawn).mock.calls[0]?.[2];
     expect(labelRouting?.precomputedClassification).toBe('/feature');
     expect(labelRouting?.persistInferredLabel).toBeUndefined();
   });
