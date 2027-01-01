@@ -79,3 +79,5 @@ Decisions about the internals of `@paysdoc/devplatform` and the depaudit CLI are
 | [0067](0067-scenarios-prove-only-behaviour-at-a-declared-real-boundary.md) | 2026-11-27 | Scenarios prove only behaviour at a declared real boundary, one per acceptance criterion; unit tests are not paired with them | accepted |
 | [0068](0068-promotion-by-nomination-and-human-decided-proposal.md) | 2026-11-27 | Promotion by nomination and a human-decided proposal; the scorer and the promotion sweep are removed | accepted |
 | [0069](0069-issue-implementation-produces-code-not-documentation.md) | 2027-01-01 | Implementing an issue produces code, not documentation: living docs removed, the README trimmed and updated by the builder | accepted |
+| [0070](0070-classification-may-opt-an-issue-out.md) | 2027-01-01 | Classification may opt an issue out: the classifier answers Opt-Out and writes `adw:none` | accepted |
+| [0071](0071-prds-live-only-in-prd-issues.md) | 2027-01-01 | PRDs live only in PRD Issues, and ADW hands an issue its Parent PRD | accepted |
