@@ -81,14 +81,14 @@ function fencedBlockAfter(lines: readonly string[], marker: string): string {
   const markerAt = lines.findIndex(line => line.includes(marker));
   const openAt = lines.findIndex((line, index) => index > markerAt && line.trim().startsWith(CODE_FENCE));
   const closeAt = lines.findIndex((line, index) => index > openAt && line.trim().startsWith(CODE_FENCE));
-  assert.ok(markerAt >= 0 && openAt > markerAt && closeAt > openAt, `Expected step 8 of adw_init.md to hold the fenced text of "${marker}"`);
+  assert.ok(markerAt >= 0 && openAt > markerAt && closeAt > openAt, `Expected step 7 of adw_init.md to hold the fenced text of "${marker}"`);
   const indentation = indentOf(lines[openAt]);
   return lines.slice(openAt + 1, closeAt).map(line => line.slice(Math.min(indentation, indentOf(line)))).join('\n');
 }
 
-/** The `## <heading>` → `<value>` bullets of step 8's branch for the type, and the text of the scenario run contract. */
+/** The `## <heading>` → `<value>` bullets of step 7's branch for the type, and the text of the scenario run contract. */
 function scenarioSections(): Map<string, string> {
-  const branch = findBullet(stepOf(8), `- If the application type is **${MOBILE_MARK}**`, 'step 8');
+  const branch = findBullet(stepOf(7), `- If the application type is **${MOBILE_MARK}**`, 'step 7');
   const bullets = branch.flatMap((line): [string, string][] => {
     const bullet = SECTION_BULLET.exec(line);
     return bullet ? [[bullet[1], bullet[2]]] : [];
@@ -98,7 +98,7 @@ function scenarioSections(): Map<string, string> {
 
 function required(sections: ReadonlyMap<string, string>, heading: string): string {
   const value = sections.get(heading);
-  assert.ok(value !== undefined, `Expected step 8 of adw_init.md to give ${MOBILE} a "## ${heading}"`);
+  assert.ok(value !== undefined, `Expected step 7 of adw_init.md to give ${MOBILE} a "## ${heading}"`);
   return value;
 }
 

@@ -7,7 +7,6 @@ export { executeBuildPhase } from './buildPhase';
 export { executeBaselinePhase } from './baselinePhase';
 export { executeUnitTestPhase } from './unitTestPhase';
 export { executePRPhase } from './prPhase';
-export { executeDocumentPhase } from './documentPhase';
 export { executeAlignmentPhase } from './alignmentPhase';
 export {
   type PRReviewWorkflowConfig,

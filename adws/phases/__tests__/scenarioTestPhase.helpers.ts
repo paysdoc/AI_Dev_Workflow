@@ -1,6 +1,5 @@
 import { APPLICATION_TYPE_PROFILES, Platform, type ApplicationProfile } from '../../core/applicationType';
 import { TEST_DEVICE_SOURCE } from '../../core/__tests__/fixtures/recordingDeviceHost';
-import { parseConditionalDocs } from '../../core/conditionalDocsRegistry';
 import type { HealthyDevServerConfig, HealthyDevServerOutcome } from '../../core/devServerLifecycle';
 import { HostTool } from '../../core/deviceCommands';
 import type { DeviceEnvironment, DeviceFailure, DeviceOutcome, DeviceRequest } from '../../core/deviceLifecycle';
@@ -89,8 +88,6 @@ export function makeConfig(overrides: {
         runRegressionScenarios: 'bunx cucumber-js --tags @regression',
       },
       projectMd: '',
-      conditionalDocsMd: '',
-      conditionalDocs: parseConditionalDocs(''),
       hasAdwDir: true,
       providers: { codeHost: 'github', issueTracker: 'github' },
       scenarios: { scenarioDirectory: overrides.scenarioDirectory ?? 'features', runByTag: 'bunx cucumber-js --tags {tag}', runRegression: '', stepDefDirectory: 'features/step_definitions', bddFramework: '' },

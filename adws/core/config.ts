@@ -92,10 +92,6 @@ export const HUNG_DETECTOR_INTERVAL_CYCLES = parseInt(process.env.HUNG_DETECTOR_
 /** Default 4320 ≈ once per day at 20s POLL_INTERVAL_MS (4320 × 20s = 86 400s). */
 export const PER_ISSUE_SCENARIO_SWEEP_INTERVAL_CYCLES = parseInt(process.env.PER_ISSUE_SCENARIO_SWEEP_INTERVAL_CYCLES || '4320', 10);
 
-/** Default 4320 ≈ once per day at 20s POLL_INTERVAL_MS. Generous so the sweep's git/gh actions
- *  (repair commit-and-PR, issue file/refresh/close) do not run every 20s tick. */
-export const DOCS_INDEX_SWEEP_INTERVAL_CYCLES = parseInt(process.env.DOCS_INDEX_SWEEP_INTERVAL_CYCLES || '4320', 10);
-
 /** Default 4320 ≈ once per day at 20s POLL_INTERVAL_MS: how often the cron checks whether a repository's Promotion Proposal is due. */
 export const PROMOTION_PROPOSAL_INTERVAL_CYCLES = parseInt(process.env.PROMOTION_PROPOSAL_INTERVAL_CYCLES || '4320', 10);
 

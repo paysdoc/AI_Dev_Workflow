@@ -126,7 +126,7 @@ describe("adw_init.md installs ADW's Playwright project for a web repository", (
   });
 
   it('writes playwright-bdd and features/steps as the BDD framework and the step definition directory of a web repository', () => {
-    const web = stepLines(readLines(ADW_INIT_PATH), 8).join('\n');
+    const web = stepLines(readLines(ADW_INIT_PATH), 7).join('\n');
 
     expect(web).toContain('`playwright-bdd`');
     expect(web).toContain('`features/steps`');
@@ -134,21 +134,21 @@ describe("adw_init.md installs ADW's Playwright project for a web repository", (
     expect(web).toContain(regressionCommand);
   });
 
-  it('puts the web branch of step 8 before the Cypress and Cucumber branches, which apply otherwise', () => {
-    const step = stepLines(readLines(ADW_INIT_PATH), 8).join('\n');
+  it('puts the web branch of step 7 before the Cypress and Cucumber branches, which apply otherwise', () => {
+    const step = stepLines(readLines(ADW_INIT_PATH), 7).join('\n');
 
     expect(step.indexOf('`web`')).toBeGreaterThan(-1);
     expect(step.indexOf('`web`')).toBeLessThan(step.indexOf('**Cypress**'));
     expect(step.indexOf('**Cypress**')).toBeLessThan(step.indexOf('**Cucumber**'));
   });
 
-  it("copies each of the project's templates to its target in step 6, with the policy the table gives it", () => {
-    const step6 = stepLines(readLines(ADW_INIT_PATH), 6);
-    expect(step6.join('\n')).toContain('Playwright project');
+  it("copies each of the project's templates to its target in step 5, with the policy the table gives it", () => {
+    const step5 = stepLines(readLines(ADW_INIT_PATH), 5);
+    expect(step5.join('\n')).toContain('Playwright project');
 
     for (const { template, target, policy } of ADW_PLAYWRIGHT_PROJECT_FILES) {
-      const line = step6.find((candidate) => candidate.includes(`"$3/${ADW_PLAYWRIGHT_TEMPLATE_DIR}/${template}"`) && candidate.includes(target));
-      expect(line, `step 6 copies ${template} to ${target}`).toBeDefined();
+      const line = step5.find((candidate) => candidate.includes(`"$3/${ADW_PLAYWRIGHT_TEMPLATE_DIR}/${template}"`) && candidate.includes(target));
+      expect(line, `step 5 copies ${template} to ${target}`).toBeDefined();
       if (policy === ProjectFilePolicy.CreateIfAbsent) expect(line).toContain(`[ -f ${target} ] ||`);
       if (policy === ProjectFilePolicy.AppendMissingLines) expect(line).toContain('grep -qxF');
       if (policy === ProjectFilePolicy.Overwrite) expect(line).not.toContain('[ -f');
@@ -156,26 +156,26 @@ describe("adw_init.md installs ADW's Playwright project for a web repository", (
   });
 
   it('installs the packages and the browser with the command the upgrade runs after the agent', () => {
-    const step6 = stepLines(readLines(ADW_INIT_PATH), 6).join('\n');
+    const step5 = stepLines(readLines(ADW_INIT_PATH), 5).join('\n');
 
-    expect(step6).toContain(ADW_PLAYWRIGHT_SETUP_COMMAND);
+    expect(step5).toContain(ADW_PLAYWRIGHT_SETUP_COMMAND);
   });
 
-  it('skips step 6 for a type other than web, and for an empty $3', () => {
-    const step6 = stepLines(readLines(ADW_INIT_PATH), 6).join('\n');
+  it('skips step 5 for a type other than web, and for an empty $3', () => {
+    const step5 = stepLines(readLines(ADW_INIT_PATH), 5).join('\n');
 
-    expect(step6).toContain('not applicable');
-    expect(step6).toContain('`$3`');
+    expect(step5).toContain('not applicable');
+    expect(step5).toContain('`$3`');
   });
 
   it("leaves the repository's own e2e setup alone and never edits the owned configuration", () => {
-    const step6 = stepLines(readLines(ADW_INIT_PATH), 6).join('\n');
+    const step5 = stepLines(readLines(ADW_INIT_PATH), 5).join('\n');
 
-    expect(step6).toContain('left exactly as it is');
-    expect(step6).toContain('never add a `webServer` block');
+    expect(step5).toContain('left exactly as it is');
+    expect(step5).toContain('never add a `webServer` block');
   });
 
-  it('no longer has the Playwright branch of step 8 that ran bunx playwright over tests/e2e/', () => {
+  it('no longer has the Playwright branch of step 7 that ran bunx playwright over tests/e2e/', () => {
     expect(prompt()).not.toContain('bunx playwright test --grep');
     expect(prompt()).not.toContain('tests/e2e/');
   });
@@ -202,17 +202,17 @@ describe("adw_init.md installs ADW's Playwright project for a web repository", (
     expect(step2).toContain('whatever test runners the repository has');
   });
 
-  it('reports the Playwright project in step 11', () => {
-    const step11 = stepLines(readLines(ADW_INIT_PATH), 11).join('\n');
+  it('reports the Playwright project in step 10', () => {
+    const step10 = stepLines(readLines(ADW_INIT_PATH), 10).join('\n');
 
-    expect(step11).toContain('Playwright project');
+    expect(step10).toContain('Playwright project');
   });
 
   it('keeps the numbering of the steps, so that every reference to a step stays valid', () => {
     const lines = readLines(ADW_INIT_PATH);
     const headings = lines.filter((line) => /^\d+\. \*\*/.test(line)).map((line) => Number(line.split('.')[0]));
 
-    expect(headings).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    expect(headings).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   });
 
   it('describes $3 as also locating the Playwright templates', () => {

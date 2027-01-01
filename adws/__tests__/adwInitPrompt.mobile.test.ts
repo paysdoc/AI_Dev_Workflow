@@ -74,7 +74,7 @@ describe('adw_init.md writes the commands of a mobile:kotlincm repository, whate
   it('names the :scenarios module as the scenario tool of mobile:kotlincm in the note about the scenario commands', () => {
     const note = step2Line('`## Run Scenarios by Tag`', 'consistent with the scenario tool');
 
-    expect(note, 'step 2: the note that ties the scenario commands to step 8').toBeDefined();
+    expect(note, 'step 2: the note that ties the scenario commands to step 7').toBeDefined();
     expect(note).toContain('`:scenarios`');
     expect(note).toContain(`\`${MOBILE}\``);
   });
@@ -170,21 +170,21 @@ describe('the Gradle commands adw_init.md writes, run in the root of a checkout 
 });
 
 describe('adw_init.md writes the scenario descriptors of a mobile:kotlincm repository, whatever scenario tooling it has', () => {
-  const step8 = (): string[] => stepLines(readLines(ADW_INIT_PATH), 8);
-  const contract = (): string[] => fencedBlockAfter(step8(), `\`${SCENARIO_RUN_CONTRACT_SECTION}\` →`);
+  const step7 = (): string[] => stepLines(readLines(ADW_INIT_PATH), 7);
+  const contract = (): string[] => fencedBlockAfter(step7(), `\`${SCENARIO_RUN_CONTRACT_SECTION}\` →`);
 
   it('writes cucumber-jvm, the Kotlin step definition directory, the Gradle commands of the :scenarios module and the contract', () => {
-    const step = step8().join('\n');
+    const step = step7().join('\n');
 
-    expect(step, 'step 8, "## BDD Framework"').toContain(`\`${BDD_FRAMEWORK}\``);
-    expect(step, 'step 8, "## Step Def Directory"').toContain(`\`${STEP_DEF_DIRECTORY}\``);
-    expect(step, 'step 8, "## Run Scenarios by Tag"').toContain(GRADLE_RUN_BY_TAG);
-    expect(step, 'step 8, "## Run Regression Scenarios"').toContain(GRADLE_RUN_REGRESSION);
-    expect(step, `step 8, "${SCENARIO_RUN_CONTRACT_SECTION}"`).toContain(`\`${SCENARIO_RUN_CONTRACT_SECTION}\``);
+    expect(step, 'step 7, "## BDD Framework"').toContain(`\`${BDD_FRAMEWORK}\``);
+    expect(step, 'step 7, "## Step Def Directory"').toContain(`\`${STEP_DEF_DIRECTORY}\``);
+    expect(step, 'step 7, "## Run Scenarios by Tag"').toContain(GRADLE_RUN_BY_TAG);
+    expect(step, 'step 7, "## Run Regression Scenarios"').toContain(GRADLE_RUN_REGRESSION);
+    expect(step, `step 7, "${SCENARIO_RUN_CONTRACT_SECTION}"`).toContain(`\`${SCENARIO_RUN_CONTRACT_SECTION}\``);
   });
 
   it('puts the branch after the web branch and before the Cypress and Cucumber branches, which apply otherwise', () => {
-    const step = step8().join('\n');
+    const step = step7().join('\n');
     const branch = `**\`${MOBILE}\`**`;
 
     expect(step.indexOf('`web`')).toBeGreaterThan(-1);
@@ -282,11 +282,11 @@ describe('adw_init.md writes the device sources of a mobile:kotlincm repository 
 
 describe('adw_init.md reports what it wrote for a mobile:kotlincm repository', () => {
   it('names the contract, each device source as a default or preserved, and what became of the unit-test command', () => {
-    const step = stepLines(readLines(ADW_INIT_PATH), 11).join('\n');
+    const step = stepLines(readLines(ADW_INIT_PATH), 10).join('\n');
 
-    expect(step, 'step 11').toContain(`\`${MOBILE}\``);
-    expect(step, 'step 11').toContain(`\`${SCENARIO_RUN_CONTRACT_SECTION}\``);
-    for (const [heading] of DEVICE_SOURCES) expect(step, `step 11 reports ${heading}`).toContain(`\`${heading}\``);
+    expect(step, 'step 10').toContain(`\`${MOBILE}\``);
+    expect(step, 'step 10').toContain(`\`${SCENARIO_RUN_CONTRACT_SECTION}\``);
+    for (const [heading] of DEVICE_SOURCES) expect(step, `step 10 reports ${heading}`).toContain(`\`${heading}\``);
     expect(step).toContain('`default`');
     expect(step).toContain('`preserved`');
   });

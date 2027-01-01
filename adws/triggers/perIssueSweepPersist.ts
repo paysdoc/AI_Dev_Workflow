@@ -7,9 +7,8 @@
  * (`frameworkRepoRoot`) is never reset or mutated.
  *
  * `SweepPersistSpec` parameterises the branch name and PR title/body so a
- * sibling sweep (the docs-index sweep) gets its own dedicated branch and PR
- * copy instead of colliding with the per-issue scenario sweep's
- * `chore/scenario-sweep`.
+ * sibling sweep gets its own dedicated branch and PR copy instead of
+ * colliding with the per-issue scenario sweep's `chore/scenario-sweep`.
  *
  * The base is resolved from the passed launch boundary's own repo — never
  * from cwd. This module performs no repo-identity resolution.
@@ -106,7 +105,7 @@ export function prepareSweepBase(boundary: LaunchBoundary, spec: SweepPersistSpe
  * Never throws — a push/PR/merge failure is logged at error and the
  * sweep recovers on the next cycle, since nothing lands on the shared base
  * until the PR merges. `label` prefixes every log line so a shared sweep
- * (e.g. the docs-index sweep) reads distinctly from the per-issue sweep's.
+ * (e.g. the promotion decision pass) reads distinctly from the per-issue sweep's.
  */
 export async function persistCommitViaPr(
   commit: (base: SweepBase) => boolean | Promise<boolean>,

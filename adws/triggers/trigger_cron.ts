@@ -7,7 +7,7 @@
 
 import { execSync, spawn } from 'child_process';
 import * as fs from 'fs';
-import { log, GRACE_PERIOD_MS, JANITOR_INTERVAL_CYCLES, HEARTBEAT_STALE_THRESHOLD_MS, HUNG_DETECTOR_INTERVAL_CYCLES, PER_ISSUE_SCENARIO_SWEEP_INTERVAL_CYCLES, DOCS_INDEX_SWEEP_INTERVAL_CYCLES, PROMOTION_PROPOSAL_INTERVAL_CYCLES, PROMOTION_DECISION_INTERVAL_CYCLES, getTargetRepoWorkspacePath, resolveClaudeCodePath, REPO_ROOT, assertCwdIsRepoRoot, buildLaunchBoundary, getGuardrailsProbeVerdict, buildClaudeLaunchEnv } from '../core';
+import { log, GRACE_PERIOD_MS, JANITOR_INTERVAL_CYCLES, HEARTBEAT_STALE_THRESHOLD_MS, HUNG_DETECTOR_INTERVAL_CYCLES, PER_ISSUE_SCENARIO_SWEEP_INTERVAL_CYCLES, PROMOTION_PROPOSAL_INTERVAL_CYCLES, PROMOTION_DECISION_INTERVAL_CYCLES, getTargetRepoWorkspacePath, resolveClaudeCodePath, REPO_ROOT, assertCwdIsRepoRoot, buildLaunchBoundary, getGuardrailsProbeVerdict, buildClaudeLaunchEnv } from '../core';
 import type { GitContext } from '@paysdoc/devplatform/git';
 import type { LaunchBoundary } from '../core';
 import type { BoundProviders, RepoIdentifier } from '@paysdoc/devplatform';
@@ -42,7 +42,6 @@ import type { ScanningCronIdentity } from './pauseQueueDecider';
 import { runJanitorPass } from './devServerJanitor';
 import { runDeviceJanitorPass } from './deviceJanitor';
 import { runPerIssueScenarioSweep } from './perIssueScenarioSweep';
-import { runDocsIndexSweep } from './docsIndexSweep';
 import { runPromotionProposalPass } from './promotionProposalPass';
 import { runPromotionDecisionPass } from './promotionDecisionPass';
 import { runRegressionAuditDecisionPass } from './regressionAuditDecisionPass';
@@ -132,12 +131,6 @@ function boundPerIssueSweep(): (() => Promise<unknown>) | null {
   return boundary ? () => runPerIssueScenarioSweep({ boundary }) : null;
 }
 
-/** Same shape as boundPerIssueSweep, for the docs-index health sweep. */
-function boundDocsIndexSweep(): (() => Promise<unknown>) | null {
-  const boundary = cronBoundary;
-  return boundary ? () => runDocsIndexSweep({ boundary }) : null;
-}
-
 /** Same shape as boundPerIssueSweep, for the weekly Promotion Proposal pass. */
 function boundPromotionProposalPass(): (() => Promise<unknown>) | null {
   const boundary = cronBoundary;
@@ -162,7 +155,6 @@ export interface CadencePasses {
   readonly perIssueSweep: (() => Promise<unknown>) | null;
   readonly promotionDecision: (() => Promise<unknown>) | null;
   readonly regressionAuditDecision: (() => Promise<unknown>) | null;
-  readonly docsIndexSweep: (() => Promise<unknown>) | null;
 }
 
 function boundCadencePasses(): CadencePasses {
@@ -171,7 +163,6 @@ function boundCadencePasses(): CadencePasses {
     perIssueSweep: boundPerIssueSweep(),
     promotionDecision: boundPromotionDecisionPass(),
     regressionAuditDecision: boundRegressionAuditDecisionPass(),
-    docsIndexSweep: boundDocsIndexSweep(),
   };
 }
 
@@ -286,35 +277,6 @@ export async function runPerIssueScenarioSweepTick(
     await sweep();
   } catch (error) {
     log(`perIssueScenarioSweep: pass failed (non-fatal): ${error}`, 'error');
-  }
-}
-
-/**
- * Docs-index health sweep dispatch: on a cadence-eligible cron cycle
- * (cycleCount a multiple of DOCS_INDEX_SWEEP_INTERVAL_CYCLES) invokes the
- * sweep, which repairs dangling entries/dead globs via a merged PR and
- * reconciles overlap/orphan/count violations into at most one open `hitl`
- * issue, against the repo of the cron's launch GitContext. Off-cadence
- * cycles are a no-op (the generous-cadence guarantee — git/gh actions must
- * not run every 20s tick). When no launch context is available the pass is
- * skipped (logged), never falling back to a cwd-derived identity. Non-fatal
- * — any escaped throw is logged and swallowed so it can never abort the cron
- * tick. Exported (with an injectable sweep) so tests can drive the cadence
- * gate, the skip, and the swallow directly.
- */
-export async function runDocsIndexSweepTick(
-  cycleCount: number,
-  sweep: (() => Promise<unknown>) | null = boundDocsIndexSweep(),
-): Promise<void> {
-  if (cycleCount % DOCS_INDEX_SWEEP_INTERVAL_CYCLES !== 0) return;
-  if (sweep === null) {
-    log('docsIndexSweep: no launch GitContext available — skipping pass', 'warn');
-    return;
-  }
-  try {
-    await sweep();
-  } catch (error) {
-    log(`docsIndexSweep: pass failed (non-fatal): ${error}`, 'error');
   }
 }
 
@@ -518,9 +480,6 @@ export async function checkAndTrigger(boundary: LaunchBoundary | null = cronBoun
   // implementation issue that keeps the approved ones.
   await runPromotionDecisionTick(cycle, passes.promotionDecision);
   await runRegressionAuditDecisionTick(cycle, passes.regressionAuditDecision);
-
-  // The gate and the non-fatal swallow both live inside runDocsIndexSweepTick.
-  await runDocsIndexSweepTick(cycle, passes.docsIndexSweep);
 
   const now = Date.now();
   const cancelledThisCycle = new Set<number>();

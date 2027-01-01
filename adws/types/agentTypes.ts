@@ -164,7 +164,6 @@ export type AgentIdentifier =
   | 'branchName-agent'
   | 'commit-agent'
   | 'pr-agent'
-  | 'document-agent'
   | 'scenario-agent'
   | 'install-agent'
   | 'scenario-fidelity-agent'

@@ -13,7 +13,6 @@ const ORCHESTRATOR_SCRIPT_BY_NAME: Record<string, string> = {
   'plan-build-test-orchestrator': 'adwPlanBuild',
   'plan-build-review-orchestrator': 'adwPlanBuildReview',
   'plan-build-test-review-orchestrator': 'adwPlanBuildTestReview',
-  'plan-build-document-orchestrator': 'adwPlanBuildDocument',
   'build-orchestrator': 'adwBuild',
   'patch-orchestrator': 'adwPatch',
   'test-orchestrator': 'adwTest',

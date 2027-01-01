@@ -12,7 +12,6 @@ export {
   executeBaselinePhase,
   executeUnitTestPhase,
   executePRPhase,
-  executeDocumentPhase,
   executeScenarioPhase,
   executeInstallPhase,
   executeReviewPhase,

@@ -64,10 +64,9 @@ describe('executeChore — the diff judge escalated the chore and the review sti
     expect(writtenStages()).toEqual(['review_failed']);
   });
 
-  it('runs no document phase, opens no pull request and approves nothing', async () => {
+  it('opens no pull request and approves nothing', async () => {
     const { phases, approvePullRequest } = await runChore('regression_possible', [FAILED_REVIEW]);
 
-    expect(phases.executeDocumentPhase).not.toHaveBeenCalled();
     expect(phases.executePRPhase).not.toHaveBeenCalled();
     expect(approvePullRequest).not.toHaveBeenCalled();
   });
@@ -97,11 +96,10 @@ describe('executeChore — the diff judge escalated the chore and the review sti
 });
 
 describe('executeChore — the diff judge escalated the chore and the review passes', () => {
-  it('documents, opens and pre-approves the pull request and ends at awaiting_merge', async () => {
+  it('opens and pre-approves the pull request and ends at awaiting_merge', async () => {
     const { phases, approvePullRequest } = await runChore('regression_possible', [PASSED_REVIEW]);
 
     expect(phases.executeReviewPhase).toHaveBeenCalledTimes(1);
-    expect(phases.executeDocumentPhase).toHaveBeenCalledTimes(1);
     expect(phases.executePRPhase).toHaveBeenCalledTimes(1);
     expect(approvePullRequest).toHaveBeenCalledWith(PR_NUMBER);
     expect(writtenStages()).toEqual(['awaiting_merge']);
@@ -128,7 +126,6 @@ describe('executeChore — the diff judge escalated the chore and the review pas
 
     expect(phases.executeReviewPhase).toHaveBeenCalledTimes(2);
     expect(phases.executeReviewPatchCycle).toHaveBeenCalledTimes(1);
-    expect(phases.executeDocumentPhase).toHaveBeenCalledTimes(1);
     expect(phases.executePRPhase).toHaveBeenCalledTimes(1);
     expect(approvePullRequest).toHaveBeenCalledWith(PR_NUMBER);
     expect(writtenStages()).toEqual(['awaiting_merge']);
@@ -136,12 +133,11 @@ describe('executeChore — the diff judge escalated the chore and the review pas
 });
 
 describe('executeChore — the diff judge rules the chore safe', () => {
-  it('runs no review or document phase and still opens and pre-approves the pull request', async () => {
+  it('runs no review phase and still opens and pre-approves the pull request', async () => {
     // A review that would fail if it ran: a safe chore has no verdict, so nothing may stop it.
     const { phases, approvePullRequest } = await runChore('safe', [FAILED_REVIEW]);
 
     expect(phases.executeReviewPhase).not.toHaveBeenCalled();
-    expect(phases.executeDocumentPhase).not.toHaveBeenCalled();
     expect(phases.executePRPhase).toHaveBeenCalledTimes(1);
     expect(approvePullRequest).toHaveBeenCalledWith(PR_NUMBER);
     expect(writtenStages()).toEqual(['awaiting_merge']);

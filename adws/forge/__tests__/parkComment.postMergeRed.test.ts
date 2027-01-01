@@ -132,12 +132,12 @@ describe('buildParkComment — post_merge_bdd_red', () => {
       expect(comment).toContain('The full output of the scenario run is in the merge run’s `merge.log`.');
     });
 
-    it('explains Retry as a resume under the same ADW ID that runs the fix loop, the review and the documentation again', () => {
+    it('explains Retry as a resume under the same ADW ID that runs the fix loop and the review again', () => {
       const { retry } = parkDirectives(SAMPLE[ParkReason.PostMergeBddRed]);
 
       expect(retry).toContain('resumes the workflow under the same ADW ID');
       expect(retry).toContain('the scenario fix loop attempts fixes');
-      expect(retry).toContain('the review and the documentation run again');
+      expect(retry).toContain('the review runs again');
       expect(retry).toContain('`trunk` has moved on again');
     });
 

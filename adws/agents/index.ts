@@ -78,10 +78,6 @@ export {
 } from './prAgent';
 
 export {
-  runDocumentAgent,
-} from './documentAgent';
-
-export {
   runScenarioAgent,
 } from './scenarioAgent';
 

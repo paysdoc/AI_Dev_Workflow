@@ -133,7 +133,6 @@ vi.mock('../../core', async (importOriginal) => {
     PROMOTION_PROPOSAL_INTERVAL_CYCLES: CADENCE,
     PER_ISSUE_SCENARIO_SWEEP_INTERVAL_CYCLES: CADENCE,
     PROMOTION_DECISION_INTERVAL_CYCLES: CADENCE,
-    DOCS_INDEX_SWEEP_INTERVAL_CYCLES: CADENCE,
   };
 });
 
@@ -150,7 +149,7 @@ const BOUNDARY = {
   providers: { issueTracker: { listIssues: () => [] }, codeHost: {} },
 } as unknown as LaunchBoundary;
 
-const ALL_PASSES = ['promotionProposal', 'perIssueSweep', 'promotionDecision', 'regressionAuditDecision', 'docsIndexSweep'];
+const ALL_PASSES = ['promotionProposal', 'perIssueSweep', 'promotionDecision', 'regressionAuditDecision'];
 
 let ticksStarted = 0;
 
@@ -188,7 +187,6 @@ function recordingPasses(ran: string[]): CadencePasses {
     perIssueSweep: recording('perIssueSweep'),
     promotionDecision: recording('promotionDecision'),
     regressionAuditDecision: recording('regressionAuditDecision'),
-    docsIndexSweep: recording('docsIndexSweep'),
   };
 }
 
@@ -234,7 +232,7 @@ describe('checkAndTrigger — ticks that overlap', () => {
     vi.mocked(scanAuthQueue).mockReset();
   });
 
-  it('runs the decision passes and the docs-index sweep of a cadence tick whose Per-Issue Sweep outlasts the next tick', async () => {
+  it('runs the decision passes of a cadence tick whose Per-Issue Sweep outlasts the next tick', async () => {
     await advanceUntilCadenceIn(1);
     const started = gate();
     const release = gate();
@@ -323,7 +321,7 @@ describe('checkAndTrigger — ticks that overlap', () => {
 
     await startTick();
 
-    ['promotionProposalPass', 'perIssueScenarioSweep', 'promotionDecisionPass', 'regressionAuditDecisionPass', 'docsIndexSweep'].forEach((name) => {
+    ['promotionProposalPass', 'perIssueScenarioSweep', 'promotionDecisionPass', 'regressionAuditDecisionPass'].forEach((name) => {
       expect(log).toHaveBeenCalledWith(`${name}: no launch GitContext available — skipping pass`, 'warn');
     });
   });

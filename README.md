@@ -1,10 +1,10 @@
 # AI Dev Workflow (ADW)
 
-ADW is an agentic SDLC framework: it turns issues on GitHub, GitLab, or Jira into reviewed, tested, and documented pull requests by orchestrating Claude Code agents through a configurable plan → build → test → review → document pipeline.
+ADW is an agentic SDLC framework: it turns issues on GitHub, GitLab, or Jira into reviewed and tested pull requests by orchestrating Claude Code agents through a configurable plan → build → test → review pipeline.
 
 ## What it does
 
-- **SDLC orchestrators** — `adwSdlc` runs baseline → install → plan ∥ scenarios → plan/scenario alignment → build → unit tests → scenario fix loop → review → document → PR → proof publish for one issue, handing merge to `adwMerge`; `adwPlanBuild*`, `adwChore`, `adwPatch` and the single-phase scripts (`adwPlan`, `adwBuild`, `adwTest`, `adwPrReview`, `adwDocument`) compose subsets.
+- **SDLC orchestrators** — `adwSdlc` runs baseline → install → plan ∥ scenarios → plan/scenario alignment → build → unit tests → scenario fix loop → review → PR → proof publish for one issue, handing merge to `adwMerge`; `adwPlanBuild*`, `adwChore`, `adwPatch` and the single-phase scripts (`adwPlan`, `adwBuild`, `adwTest`, `adwPrReview`) compose subsets.
 - **Issue classification and routing** — an LLM classifies each issue as `/chore`, `/bug`, `/feature` or `/pr_review` and routes it to the matching orchestrator; `adw:*` labels override the classifier.
 - **Cron and webhook triggers** — `trigger_cron.ts` polls every 20 s and `trigger_webhook.ts` takes HMAC-signed GitHub webhooks (optional Cloudflare tunnel), each event isolated so one failure cannot crash the trigger.
 - **Dependency-aware scheduling** — an LLM extracts `blocked by` dependencies, deferred issues are unblocked when their blocker closes, and a per-repo concurrency cap and region-overlap check limit parallel work.
@@ -17,7 +17,6 @@ ADW is an agentic SDLC framework: it turns issues on GitHub, GitLab, or Jira int
 - **Chore fast-path diff gate** — `adwChore` lets Haiku classify the diff as `safe` (auto-merge) or `regression_possible` (full review).
 - **HITL-gated auto-merge** — `adwMerge` merges when `(no hitl label) OR (PR approved)`, after merging the base branch in (resolving conflicts) and re-running the scenarios on the result.
 - **Operator directives** — `## Retry`, `## Continue` (waive a base-branch park) and `## Cancel` (scorched-earth reset) comments steer parked, failed or stuck workflows.
-- **Documentation generation** — `documentAgent` writes feature docs to `app_docs/`; a CI gate and a daily sweep keep the `.adw/conditional_docs.md` index healthy.
 - **Scenario lifecycle sweep** — per-issue scenarios are removed 14 days after merge behind a static-check gate, from the per-issue and step-definition directories `.adw/scenarios.md` names; a step-definition file a remaining scenario still uses is kept, and for cucumber-js, cucumber-jvm and playwright-bdd the sweep files one `adw:chore` issue listing the step definitions that no feature file uses; for cucumber-jvm and playwright-bdd, the definitions a sweep's own removal leaves unused are listed by the next sweep.
 - **Scenario proof on the PR** — scenario results and their screenshots go into a `scenario_proof.md` for the reviewer, and a JUnit summary with inline images is posted as a PR comment.
 - **Scenario promotion by nomination** — the scenario agent may tag one new scenario per issue `@nominated`, and once a week the cron gathers a repository's Nominations of merged issues into one Promotion Proposal, with an analysis and a checkbox per candidate, for the owner to decide by closing it; as soon as it is closed, the webhook (with the cron's daily pass as the safety net) files one `adw:chore` implementation issue for the candidates ticked when it was closed as completed, which merges without a second human gate, and declines the others; promotion into `features/regression/` stays a human decision.
@@ -56,7 +55,7 @@ These are the load-bearing choices. Each one was validated by an incident or a r
 
 **BDD scenarios as the plan/implementation contract.** Scenarios are not just tests — they are the validation surface that catches plan-implementation drift. `alignmentAgent` reconciles the plan with the issue's scenarios in a single pass, with the issue body as the arbiter, and records what it cannot reconcile as warnings instead of halting. Per-issue scenarios (run only by their own workflow's test phase, by `@adw-{N}` tag) were split from regression scenarios (the standing suite) because mixing them caused the runner to fail on draft scenarios and produced ambiguous "is this regression?" decisions.
 
-**LLM diff gate for chores.** Chores skip review and document by default but only auto-merge if Haiku classifies the diff as `safe`. `regression_possible` falls through to the full review path; classifier failure defaults to `regression_possible` (fail-safe). Chore volume is high and full review on every CSS tweak is wasteful, but unguarded auto-merge once produced a regression that triggered this design.
+**LLM diff gate for chores.** Chores skip review by default but only auto-merge if Haiku classifies the diff as `safe`. `regression_possible` falls through to the full review path; classifier failure defaults to `regression_possible` (fail-safe). Chore volume is high and full review on every CSS tweak is wasteful, but unguarded auto-merge once produced a regression that triggered this design.
 
 **Cost persisted in D1, not in git.** Cost tracking originally lived as CSV files committed by ADW into the target repo's git history. This produced a year's worth of merge and rebase bugs in two months (see failure modes below). The eventual fix was not another patch but a model change: cost records are posted to a Cloudflare D1-backed Worker, decoupling cost from the target repo's git history. CSV and D1 were written side by side during the rollout; the CSV writer has since been removed.
 
@@ -254,7 +253,7 @@ bunx tsx adws/adwPlanBuild.tsx 123
 # Full pipeline with testing
 bunx tsx adws/adwPlanBuildTest.tsx 123
 
-# Complete SDLC (plan + build + test + review + document)
+# Complete SDLC (plan + build + test + review)
 bunx tsx adws/adwSdlc.tsx 123
 ```
 

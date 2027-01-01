@@ -83,7 +83,6 @@ function testAnswer(): string {
 }
 
 function byCommand(issue: number, adwId: string, answer: Answer): Record<string, ManifestCommandEntry> {
-  const docFile = `app_docs/feature-${adwId}-baseline-gate.md`;
   const scenarioFixed = s.scenarioFixAgent === 'fixes';
   return {
     '/install': answer('/install', 'The project context was read.\n'),
@@ -100,7 +99,6 @@ function byCommand(issue: number, adwId: string, answer: Answer): Record<string,
       ...(scenarioFixed ? [fileOf(FIXED_MARKER_FILE, 'fixed\n')] : []),
     ),
     '/review': answer('/review', reviewAnswer()),
-    '/document': answer('/document', `Documentation written.\n${docFile}\n`, fileOf(docFile, '# Feature: baseline gate\n\nThe document phase wrote this page.\n')),
     '/pull_request': answer('/pull_request', JSON.stringify({ title: `feat: #${issue} - Baseline gate`, body: `Closes #${issue}\nImplements #${issue}\n\nADW tracking ID: ${adwId}` })),
     ...serverAgents(answer),
   };

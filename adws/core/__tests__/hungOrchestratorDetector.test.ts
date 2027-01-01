@@ -71,7 +71,6 @@ describe('findHungOrchestrators — positive cases', () => {
   it.each([
     ['test_running'],
     ['review_running'],
-    ['document_running'],
     ['install_running'],
   ])('returns %s entry with live PID and stale lastSeenAt', (stage) => {
     const adwId = `hung-${stage}`;
