@@ -3,18 +3,48 @@ import { runClaudeAgentWithCommand } from '../agents/claudeAgent';
 import {
   IssueClassSlashCommand,
   VALID_ISSUE_TYPES,
+  OPT_OUT_ANSWER,
   log,
   getModelForCommand,
   getEffortForCommand,
 } from '.';
-import { extractAdwIdFromComment } from './workflowCommentParsing';
+import { extractLatestAdwId } from './workflowCommentParsing';
 import { readAdwLabelNames } from './adwLabels';
 
-export interface IssueClassificationResult {
+/** `outcome` is optional so that a bare `{ issueType, success }` still reads as an Issue Type result. */
+export interface IssueTypeClassification {
+  outcome?: 'issue_type';
   issueType: IssueClassSlashCommand;
   success: boolean;
   adwId?: string;
   issueTitle?: string;
+}
+
+export interface OptOutClassification {
+  outcome: 'opt_out';
+  issueType?: undefined;
+  adwId?: undefined;
+  success: true;
+  issueTitle?: string;
+}
+
+export type IssueClassificationResult = IssueTypeClassification | OptOutClassification;
+
+export type ClassifierAnswer = IssueClassSlashCommand | typeof OPT_OUT_ANSWER;
+
+/** The last answer in the output wins: reasoning that mentions an answer before the final one does not decide it. */
+export function parseClassifierAnswer(output: string): ClassifierAnswer | null {
+  const answers = [...VALID_ISSUE_TYPES, OPT_OUT_ANSWER].map(answer => answer.replace('/', '\\/')).join('|');
+  const match = output.match(new RegExp(`(${answers})(?!.*(?:${answers}))`, 's'));
+  return match ? match[1] as ClassifierAnswer : null;
+}
+
+function featureFallback(): IssueTypeClassification {
+  return { outcome: 'issue_type', issueType: '/feature', success: false };
+}
+
+function describeOutcome(result: IssueClassificationResult): string {
+  return result.outcome === 'opt_out' ? 'Opt-Out' : `issueType=${result.issueType}`;
 }
 
 async function classifyWithIssueCommand(
@@ -37,27 +67,30 @@ async function classifyWithIssueCommand(
 
   if (!result.success) {
     log(`Classification agent failed for issue #${issueNumber}, defaulting to /feature`, 'error');
-    return { issueType: '/feature', success: false };
+    return featureFallback();
   }
 
   const output = result.output.trim();
   const truncatedOutput = output.length > 200 ? `${output.substring(0, 200)}...` : output;
   log(`classifyWithIssueCommand: raw AI output for issue #${issueNumber}: "${truncatedOutput}"`);
 
-  const commandPattern = VALID_ISSUE_TYPES.map(cmd => cmd.replace('/', '\\/')).join('|');
-  const regex = new RegExp(`(${commandPattern})(?!.*(?:${commandPattern}))`, 's');
-  const match = output.match(regex);
-  const matchedCommand = match ? match[1] as IssueClassSlashCommand : undefined;
+  const answer = parseClassifierAnswer(output);
 
-  if (matchedCommand) {
-    log(`classifyWithIssueCommand: parsed command ${matchedCommand} from AI output for issue #${issueNumber}`);
-    log(`Issue #${issueNumber} classified as ${matchedCommand} via heuristic`, 'success');
-    return { issueType: matchedCommand, success: true };
+  if (answer === null) {
+    log(`classifyWithIssueCommand: could not parse command from AI output: "${truncatedOutput}"`, 'warn');
+    log(`Could not parse classification for issue #${issueNumber}, defaulting to /feature`, 'error');
+    return featureFallback();
   }
 
-  log(`classifyWithIssueCommand: could not parse command from AI output: "${truncatedOutput}"`, 'warn');
-  log(`Could not parse classification for issue #${issueNumber}, defaulting to /feature`, 'error');
-  return { issueType: '/feature', success: false };
+  log(`classifyWithIssueCommand: parsed command ${answer} from AI output for issue #${issueNumber}`);
+
+  if (answer === OPT_OUT_ANSWER) {
+    log(`Issue #${issueNumber} classified as Opt-Out via heuristic`, 'success');
+    return { outcome: 'opt_out', success: true };
+  }
+
+  log(`Issue #${issueNumber} classified as ${answer} via heuristic`, 'success');
+  return { outcome: 'issue_type', issueType: answer, success: true };
 }
 
 /**
@@ -109,7 +142,7 @@ export async function classifyIssueForTrigger(
     const labelReading = readAdwLabelNames(issue.labels);
     if (labelReading.classification && !labelReading.conflict) {
       log(`Issue #${issueNumber}: adw:* label override -> ${labelReading.classification}, skipping AI classification`, 'success');
-      return { issueType: labelReading.classification, success: true, issueTitle: issue.title };
+      return { outcome: 'issue_type', issueType: labelReading.classification, success: true, issueTitle: issue.title };
     }
 
     const issueContext = `**#${issue.number}: ${issue.title}**\n\n${issue.body}`;
@@ -122,23 +155,23 @@ export async function classifyIssueForTrigger(
       issue.body,
     );
 
-    // If no adwId from classification, scan comments for an existing one (retry path)
-    if (!heuristicResult.adwId && issue.comments.length > 0) {
-      for (let i = issue.comments.length - 1; i >= 0; i--) {
-        const commentAdwId = extractAdwIdFromComment(issue.comments[i].body);
-        if (commentAdwId) {
-          log(`classifyIssueForTrigger: recovered adwId="${commentAdwId}" from issue #${issueNumber} comments`);
-          heuristicResult.adwId = commentAdwId;
-          break;
-        }
-      }
+    if (heuristicResult.outcome === 'opt_out') {
+      log(`Classification complete for issue #${issueNumber}: ${describeOutcome(heuristicResult)}, success=${heuristicResult.success}`, 'success');
+      return { ...heuristicResult, issueTitle: issue.title };
     }
 
-    log(`Classification complete for issue #${issueNumber}: issueType=${heuristicResult.issueType}, success=${heuristicResult.success}`, heuristicResult.success ? 'success' : 'warn');
-    return { ...heuristicResult, issueTitle: issue.title };
+    // If no adwId from classification, scan comments for an existing one (retry path)
+    const commentAdwId = heuristicResult.adwId ? null : extractLatestAdwId(issue.comments);
+    if (commentAdwId) {
+      log(`classifyIssueForTrigger: recovered adwId="${commentAdwId}" from issue #${issueNumber} comments`);
+    }
+    const adwId = heuristicResult.adwId ?? commentAdwId ?? undefined;
+
+    log(`Classification complete for issue #${issueNumber}: ${describeOutcome(heuristicResult)}, success=${heuristicResult.success}`, heuristicResult.success ? 'success' : 'warn');
+    return { ...heuristicResult, adwId, issueTitle: issue.title };
   } catch (error) {
     log(`Error classifying issue #${issueNumber}: ${error}`, 'error');
-    return { issueType: '/feature', success: false };
+    return featureFallback();
   }
 }
 
@@ -162,11 +195,11 @@ ${issue.body || 'No description provided.'}`;
       `/tmp/adw-classifier-${issue.number}.jsonl`,
       issue.body,
     );
-    log(`Classification complete for issue #${issue.number}: issueType=${heuristicResult.issueType}, success=${heuristicResult.success}`, heuristicResult.success ? 'success' : 'warn');
+    log(`Classification complete for issue #${issue.number}: ${describeOutcome(heuristicResult)}, success=${heuristicResult.success}`, heuristicResult.success ? 'success' : 'warn');
     return heuristicResult;
   } catch (error) {
     log(`Error classifying issue #${issue.number}: ${error}`, 'error');
-    return { issueType: '/feature', success: false };
+    return featureFallback();
   }
 }
 

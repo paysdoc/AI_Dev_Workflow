@@ -5,6 +5,7 @@ import type { LaunchBoundary } from '../core';
 import { readAdwLabelNames } from '../core/adwLabels';
 import { checkIssueEligibility } from './issueEligibility';
 import { classifyAndSpawnWorkflow } from './webhookGatekeeper';
+import type { ClassifyAndSpawnOutcome } from './webhookGatekeeper';
 import { log } from '../core';
 import type { LogLevel } from '../core';
 import { logDeferral } from './webhookGatekeeper';
@@ -16,7 +17,7 @@ export type IssueOpenedRoute =
   | { kind: 'infer' };
 
 export type IssueOpenedOutcome = {
-  status: 'opted_out' | 'refused_multi_label' | 'deferred' | 'spawned_classified' | 'spawned_inferred';
+  status: 'opted_out' | 'opted_out_by_classification' | 'refused_multi_label' | 'deferred' | 'spawned_classified' | 'spawned_inferred';
   reason?: string;
 };
 
@@ -54,7 +55,7 @@ export interface IssueOpenedRouterDeps {
     issueNumber: number,
     targetRepoArgs: string[],
     labelRouting?: { precomputedClassification?: IssueClassSlashCommand; issueTitle?: string; persistInferredLabel?: boolean },
-  ) => Promise<void>;
+  ) => Promise<ClassifyAndSpawnOutcome>;
   postComment: (issueNumber: number, body: string) => void;
   logger: (message: string, level?: LogLevel) => void;
 }
@@ -108,6 +109,10 @@ export async function routeIssueOpened(
   }
 
   // route.kind === 'infer'
-  await deps.classifyAndSpawn(issueNumber, targetRepoArgs, { persistInferredLabel: true });
+  const result = await deps.classifyAndSpawn(issueNumber, targetRepoArgs, { persistInferredLabel: true });
+  if (result === 'opted_out_by_classification') {
+    deps.logger(`Issue #${issueNumber}: opted out by Classification; nothing spawned`);
+    return { status: 'opted_out_by_classification' };
+  }
   return { status: 'spawned_inferred' };
 }

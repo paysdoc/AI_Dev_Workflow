@@ -138,6 +138,31 @@ describe('routeIssueOpened', () => {
     expect(labelRouting?.persistInferredLabel).toBe(true);
   });
 
+  it('no adw:* labels and Classification answers Opt-Out → opted_out_by_classification; handed to classifyAndSpawn once with persistInferredLabel: true; no comment posted', async () => {
+    const deps = makeDeps({ classifyAndSpawn: vi.fn().mockResolvedValue('opted_out_by_classification') });
+    const result = await routeIssueOpened(makeParams({ labelNames: [] }), deps);
+    expect(result.status).toBe('opted_out_by_classification');
+    expect(deps.classifyAndSpawn).toHaveBeenCalledOnce();
+    const [, , labelRouting] = vi.mocked(deps.classifyAndSpawn).mock.calls[0]!;
+    expect(labelRouting?.persistInferredLabel).toBe(true);
+    expect(deps.postComment).not.toHaveBeenCalled();
+  });
+
+  it('no adw:* labels and Classification answers an Issue Type → spawned_inferred', async () => {
+    const deps = makeDeps({ classifyAndSpawn: vi.fn().mockResolvedValue('spawned') });
+    const result = await routeIssueOpened(makeParams({ labelNames: [] }), deps);
+    expect(result.status).toBe('spawned_inferred');
+  });
+
+  it('a single classification label is routed as spawned_classified with precomputedClassification, so the classifier cannot opt it out', async () => {
+    const deps = makeDeps();
+    const result = await routeIssueOpened(makeParams({ labelNames: ['adw:feature'] }), deps);
+    expect(result.status).toBe('spawned_classified');
+    const [, , labelRouting] = vi.mocked(deps.classifyAndSpawn).mock.calls[0]!;
+    expect(labelRouting?.precomputedClassification).toBe('/feature');
+    expect(labelRouting?.persistInferredLabel).toBeUndefined();
+  });
+
   it('classified + ineligible → deferred; no spawn', async () => {
     const deps = makeDeps({ checkEligibility: vi.fn().mockResolvedValue({ eligible: false, reason: 'concurrency_limit' }) });
     const result = await routeIssueOpened(makeParams({ labelNames: ['adw:chore'] }), deps);
