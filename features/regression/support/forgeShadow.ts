@@ -24,6 +24,8 @@ export interface ForgeReplay {
   readonly replayed: number;
   /** The argv of every call the shadow refused, space-joined as its message names it. */
   readonly unsupported: readonly string[];
+  /** The issue every `gh issue view` asked for, in the order of the calls. */
+  readonly issueReads: readonly number[];
 }
 
 /** Returns the directory to put first on a child's `PATH`. The Cucumber process's own `PATH` is never touched. */
@@ -51,11 +53,19 @@ function requestsOf(entries: readonly GhLogEntry[]): GhRequest[] {
   return entries.flatMap((entry) => (entry.kind !== 'unsupported' && entry.request ? [entry.request] : []));
 }
 
+function issueReadsOf(entries: readonly GhLogEntry[]): number[] {
+  return entries.flatMap((entry) => (entry.kind === 'read' && entry.issueNumber !== undefined ? [entry.issueNumber] : []));
+}
+
 /** Sends each logged write and GraphQL call to the mock as the REST request it stands for, then empties the log. */
 export function replayForgeLog(logPath: string): ForgeReplay {
   const entries = existsSync(logPath) ? completeLines(readFileSync(logPath, 'utf-8')).map((line) => JSON.parse(line) as GhLogEntry) : [];
   const requests = requestsOf(entries);
   requests.forEach(({ method, path, body }) => dispatchMockRequest(method, path, JSON.stringify(body)));
   writeFileSync(logPath, '', 'utf-8');
-  return { replayed: requests.length, unsupported: entries.filter((entry) => entry.kind === 'unsupported').map((entry) => entry.argv.join(' ')) };
+  return {
+    replayed: requests.length,
+    unsupported: entries.filter((entry) => entry.kind === 'unsupported').map((entry) => entry.argv.join(' ')),
+    issueReads: issueReadsOf(entries),
+  };
 }

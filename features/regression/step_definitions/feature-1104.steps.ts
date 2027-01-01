@@ -212,7 +212,7 @@ Then(
   function (this: RegressionWorld, adwId: string, issueNumber: number) {
     const { prompt } = plannerRun(this, adwId);
     const handed = argumentsOf(prompt);
-    assert.strictEqual(handed.length, 3, `Expected the planner to be handed the issue number, the adwId and the issue, but it was handed ${handed.length} arguments: ${prompt}`);
+    assert.strictEqual(handed.length, 4, `Expected the planner to be handed the issue number, the adwId, the issue and the Parent PRD path, but it was handed ${handed.length} arguments: ${prompt}`);
     const [handedNumber, handedAdwId, issueJson] = handed;
     assert.strictEqual(handedNumber, String(issueNumber), `Expected the planner to be handed issue number ${issueNumber}, but it was handed ${handedNumber}`);
     assert.strictEqual(handedAdwId, adwId, `Expected the planner to be handed the adwId "${adwId}", but it was handed "${handedAdwId}"`);

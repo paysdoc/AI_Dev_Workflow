@@ -227,6 +227,8 @@ export async function runThroughHarness(
   const result = await runHarnessProcess(world, spec);
   world.lastOutput = result.output;
   if (recordsExitCode) world.lastExitCode = result.exitCode ?? -1;
-  assertNothingUnsupported(replayForgeLog(harness.forgeLogPath).unsupported);
+  const replay = replayForgeLog(harness.forgeLogPath);
+  world.issueReads = [...world.issueReads, ...replay.issueReads];
+  assertNothingUnsupported(replay.unsupported);
   return result;
 }

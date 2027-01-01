@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { formatWorkflowComment, formatRateLimitWaitComment } from '../workflowCommentsIssue';
+import { formatWorkflowComment, formatRateLimitWaitComment, formatParentPrdWarningComment } from '../workflowCommentsIssue';
 import { computeTestVerdict } from '../../core/testVerdict';
-import { parseWorkflowStageFromComment, isAdwComment } from '../../core/workflowCommentParsing';
+import { parseWorkflowStageFromComment, isAdwComment, ADW_SIGNATURE } from '../../core/workflowCommentParsing';
 import type { ReviewIssue } from '../../agents/reviewAgent';
 import type { ScenarioProofResult } from '../../phases/scenarioProof';
 
@@ -119,6 +119,32 @@ describe('formatRateLimitWaitComment', () => {
 
   it('is recognised by ADW as its own comment', () => {
     expect(isAdwComment(body)).toBe(true);
+  });
+});
+
+describe('formatParentPrdWarningComment', () => {
+  const body = formatParentPrdWarningComment('abc123-prd', 'the `## Parent PRD` section is empty');
+
+  it('is one warning line, starting with :warning: and naming the reason, above the ADW signature', () => {
+    const [line, ...rest] = body.split(ADW_SIGNATURE);
+
+    expect(rest).toEqual(['']);
+    expect(line).not.toContain('\n');
+    expect(line.startsWith(':warning: ')).toBe(true);
+    expect(line).toContain('the `## Parent PRD` section is empty');
+  });
+
+  it('carries the ADW ID and the bot signature', () => {
+    expect(body).toContain('**ADW ID:** `abc123-prd`');
+    expect(body.endsWith(ADW_SIGNATURE)).toBe(true);
+  });
+
+  it('is recognised by ADW as its own comment, so a later planner never reads it as a human comment', () => {
+    expect(isAdwComment(body)).toBe(true);
+  });
+
+  it('maps to no lifecycle stage, so a later resume never mistakes it for one', () => {
+    expect(parseWorkflowStageFromComment(body)).toBeNull();
   });
 });
 
