@@ -10,6 +10,7 @@ import { createPhaseCostRecords, PhaseCostStatus, type PhaseCostRecord } from '.
 import { runScenarioAgent } from '../agents';
 import type { WorkflowConfig } from './workflowInit';
 import { workflowLaunchContext } from './workflowRepoIdentity';
+import { deliverParentPrdForWorkflow } from './parentPrdDelivery';
 
 /** This phase is non-fatal — errors are caught and logged, never thrown. */
 export async function executeScenarioPhase(
@@ -50,7 +51,8 @@ export async function executeScenarioPhase(
       execution: AgentStateManager.createExecutionState('running'),
     });
 
-    const result = await runScenarioAgent(issue, logsDir, scenarioAgentStatePath, worktreePath, adwId, config.installContext, workflowLaunchContext(config));
+    const parentPrdPath = await deliverParentPrdForWorkflow(config);
+    const result = await runScenarioAgent(issue, logsDir, scenarioAgentStatePath, worktreePath, adwId, config.installContext, workflowLaunchContext(config), parentPrdPath);
 
     costUsd = result.totalCostUsd || 0;
     if (result.modelUsage) modelUsage = result.modelUsage;
