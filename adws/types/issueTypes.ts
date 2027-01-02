@@ -7,6 +7,12 @@ export type IssueClassSlashCommand = '/chore' | '/bug' | '/feature' | '/pr_revie
 // IssueClassSlashCommand/SlashCommand unions for the prefix/alias maps and manual init flow.
 export const VALID_ISSUE_TYPES: readonly IssueClassSlashCommand[] = ['/chore', '/bug', '/feature', '/pr_review'] as const;
 
+/**
+ * Classification's answer for an issue that is not to be worked. Deliberately outside `IssueClassSlashCommand` and
+ * `VALID_ISSUE_TYPES`, so that no Issue Type → orchestrator map can receive it.
+ */
+export const OPT_OUT_ANSWER = '/opt_out';
+
 
 // Routing maps have moved to issueRouting.ts — re-exported here for backward compatibility.
 export {

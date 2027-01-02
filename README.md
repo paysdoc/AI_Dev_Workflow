@@ -4,7 +4,7 @@ ADW is an agentic SDLC framework: it turns issues on GitHub, GitLab, or Jira int
 
 ## What it does
 
-- **Pipeline per issue.** An LLM classifies the issue (`/chore`, `/bug`, `/feature`, `/pr_review`; `adw:*` labels override it) and routes it to an orchestrator. The full one, `adwSdlc`, runs baseline → install → plan ∥ scenarios → alignment → build → unit tests → scenario fix loop → review → PR, and hands the merge to `adwMerge`.
+- **Pipeline per issue.** An LLM classifies the issue (`/chore`, `/bug`, `/feature`, `/pr_review`; `adw:*` labels override it) and routes it to an orchestrator, unless it answers Opt-Out, for an issue that says ADW must not work it or is evidently a PRD: then nothing is started. The full one, `adwSdlc`, runs baseline → install → plan ∥ scenarios → alignment → build → unit tests → scenario fix loop → review → PR, and hands the merge to `adwMerge`.
 - **Triggers.** A cron poller and an HMAC-signed webhook server pick issues up, honour `blocked by` dependencies and cap concurrent work per repository.
 - **Isolation and recovery.** Every issue runs in its own git worktree under a per-issue spawn lock, with PID liveness, heartbeats and takeover of dead or hung orchestrators.
 - **BDD scenarios as the contract.** Per-issue Gherkin scenarios are written next to the plan, driven red-to-green by the build agent, and checked against the issue before review. A standing Regression Suite grows only by a human decision.

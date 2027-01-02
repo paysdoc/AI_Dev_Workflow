@@ -39,6 +39,7 @@ import type { WorkflowContext } from '../forge/workflowCommentsIssue';
 import { GITHUB_PAT } from '../core/environment';
 import type { BoundProviders, Issue, RepoContext, RepoIdentifier } from '@paysdoc/devplatform';
 import { classifyGitHubIssue } from '../core/issueClassifier';
+import type { IssueClassificationResult } from '../core/issueClassifier';
 import { resolveWorkflowBranchName, readPersistedBranchName } from './branchNameResolution';
 import { findExistingBranchForIssue, recoverAdwIdForBranch, buildDefaultBranchIdentityFallbackDeps } from './branchIdentityFallback';
 import { deriveOrchestratorScript } from '../core/orchestratorLib';
@@ -108,6 +109,17 @@ export function resolveWorkflowProviders(
     );
   }
   return { repoId, providers: boundary.providers };
+}
+
+/**
+ * Every trigger honours an Opt-Out before it spawns, a running orchestrator was started by a trigger that saw work or by an
+ * operator, and a takeover re-classifies without reading labels. An Opt-Out here therefore stops nothing: the run
+ * continues with the classifier's `/feature` fallback.
+ */
+function issueTypeForRunningOrchestrator(issueNumber: number, classification: IssueClassificationResult): IssueClassSlashCommand {
+  if (classification.outcome !== 'opt_out') return classification.issueType;
+  log(`Issue #${issueNumber}: classifier answered Opt-Out inside a running orchestrator; continuing as /feature`, 'warn');
+  return '/feature';
 }
 
 type InitializeWorkflowOptions = { cwd?: string; issueType?: IssueClassSlashCommand; targetRepo?: TargetRepoInfo; repoId?: RepoIdentifier };
@@ -207,7 +219,7 @@ async function initializeWorkflowSteps(
   } else {
     log('Classifying issue type...', 'info');
     const classificationResult = await classifyGitHubIssue(issue);
-    issueType = classificationResult.issueType;
+    issueType = issueTypeForRunningOrchestrator(issueNumber, classificationResult);
     log(`Issue classified as: ${issueType}`, classificationResult.success ? 'success' : 'info');
   }
 

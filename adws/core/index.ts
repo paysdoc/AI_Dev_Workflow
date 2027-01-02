@@ -10,7 +10,7 @@ export type {
   PullRequestWebhookPayload,
   TargetRepoInfo,
 } from '../types/issueTypes';
-export { VALID_ISSUE_TYPES } from '../types/issueTypes';
+export { VALID_ISSUE_TYPES, OPT_OUT_ANSWER } from '../types/issueTypes';
 
 export type {
   AgentResult,
@@ -143,7 +143,7 @@ export { stepDefExtensionsFor, hasStepDefinitions, isGherkinFramework } from './
 export type { StackCoherenceInput, StackCoherenceResult, StackCoherenceWarning, StackCoherenceWarningCode, StackLanguage } from './stackCoherenceCheck';
 export { stackCoherenceCheck, inferStackLanguages } from './stackCoherenceCheck';
 
-export type { IssueClassificationResult, ClassifiableIssue, ClassifyIssueForTriggerDeps } from './issueClassifier';
+export type { IssueClassificationResult, IssueTypeClassification, OptOutClassification, ClassifiableIssue, ClassifyIssueForTriggerDeps } from './issueClassifier';
 export { classifyIssueForTrigger, classifyGitHubIssue } from './issueClassifier';
 
 export type { AdwLabelDefinition, AdwLabelReading } from './adwLabels';

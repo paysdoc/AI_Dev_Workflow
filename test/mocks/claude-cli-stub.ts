@@ -44,18 +44,21 @@
  *   MOCK_MANIFEST_PATH is unset, this stub searches its cwd and every directory
  *   above it for .adw-stub-manifest.json, and the nearest one wins. A run whose
  *   worktree lies at a path nobody knows in advance is programmed by a marker
- *   placed above it. Every marker a harness places lives under os.tmpdir(), so
- *   a search that starts in the ADW checkout finds none. The manifest's edits
- *   still land in MOCK_WORKTREE_PATH, or the cwd, never beside the marker.
+ *   placed above it. Every marker a harness places above a worktree lives under
+ *   os.tmpdir(), so a search that starts in the ADW checkout finds none. When it
+ *   finds none, $HOME itself is searched: the allowlist keeps HOME and a harness
+ *   points it at a scratch directory of its own, which programs an agent that
+ *   runs in the ADW checkout, such as the classifier. The manifest's edits still
+ *   land in MOCK_WORKTREE_PATH, or the cwd, never beside the marker.
  */
 
-import { readFileSync, writeFileSync, appendFileSync } from 'fs';
+import { existsSync, readFileSync, writeFileSync, appendFileSync } from 'fs';
 import { join, resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { applyManifest, type ManifestResponse } from './manifestInterpreter.ts';
 import { resolveResponseMode, shouldRateLimit, buildRateLimitedLines, buildErrorResultLine, type RateLimitedResponseMode, type RateLimitedTemplates } from './stubResponse.ts';
 import { extractPrompt } from './stubArgs.ts';
-import { findStubManifestMarker } from './stubMarker.ts';
+import { findStubManifestMarker, STUB_MANIFEST_MARKER } from './stubMarker.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const FIXTURE_DIR = resolve(__dirname, '../fixtures/jsonl');
@@ -116,7 +119,14 @@ function recordInvocation(prompt: string): void {
 function resolveManifestPath(): string | undefined {
   const fromEnv = process.env['MOCK_MANIFEST_PATH'];
   if (fromEnv) return fromEnv;
-  return findStubManifestMarker(process.cwd());
+  return findStubManifestMarker(process.cwd()) ?? findHomeManifestMarker();
+}
+
+function findHomeManifestMarker(): string | undefined {
+  const home = process.env['HOME'];
+  if (!home) return undefined;
+  const marker = join(home, STUB_MANIFEST_MARKER);
+  return existsSync(marker) ? marker : undefined;
 }
 
 /** Missing or corrupt counter file counts as 0 (first call rejected). */

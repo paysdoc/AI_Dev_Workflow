@@ -760,3 +760,19 @@ describe('initializeWorkflow: the spawn lock is taken before the run writes any 
     expect(state?.workflowStage).toBe('starting');
   });
 });
+
+describe('initializeWorkflow: a classifier that answers Opt-Out inside a running orchestrator', () => {
+  const adwId = `${BASE_ADW_ID}-opt-out`;
+
+  afterEach(() => cleanupAdwId(adwId));
+
+  it('an Opt-Out classification inside a running orchestrator continues as /feature and does not abort', async () => {
+    mockClassify.mockResolvedValueOnce({ outcome: 'opt_out', success: true });
+    mockAgent.mockResolvedValueOnce({ ...baseAgentResult, branchName: 'feature-issue-9000-opt-out' });
+
+    const config = await initializeWorkflow(ISSUE_NUMBER, adwId, 'orchestrator');
+
+    expect(mockClassify).toHaveBeenCalledTimes(1);
+    expect(config.issueType).toBe('/feature');
+  });
+});

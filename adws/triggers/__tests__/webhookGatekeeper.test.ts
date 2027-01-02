@@ -9,16 +9,15 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // vi.mock factories are hoisted above the module body, so any mock fns they reference must
 // be created via vi.hoisted (also hoisted) rather than as plain top-level consts.
-const { spawnMock, evaluateCandidateMock, releaseIssueSpawnLockMock, isAdwRunningForIssueMock } = vi.hoisted(() => ({
+const { spawnMock, evaluateCandidateMock, releaseIssueSpawnLockMock } = vi.hoisted(() => ({
   spawnMock: vi.fn(() => ({ unref: () => {} })),
   evaluateCandidateMock: vi.fn(),
   releaseIssueSpawnLockMock: vi.fn(),
-  isAdwRunningForIssueMock: vi.fn(() => Promise.resolve(false)),
 }));
 
 vi.mock('child_process', () => ({ spawn: spawnMock }));
 vi.mock('../issueDependencies', () => ({ parseDependencies: vi.fn() }));
-vi.mock('../../forge/workflowCommentsBase', () => ({ isAdwRunningForIssue: isAdwRunningForIssueMock }));
+vi.mock('../../forge/workflowCommentsBase', () => ({ isAdwRunningForIssue: vi.fn(() => Promise.resolve(false)) }));
 vi.mock('../takeoverHandler', () => ({ evaluateCandidate: evaluateCandidateMock }));
 vi.mock('../spawnGate', () => ({ releaseIssueSpawnLock: releaseIssueSpawnLockMock }));
 vi.mock('../../core/authGate', () => ({ readAuthGate: vi.fn(() => null) }));
@@ -39,27 +38,11 @@ vi.mock('../../core/agentState', () => ({
 import { classifyAndSpawnWorkflow, closeAbandonedDependents, spawnDetached } from '../webhookGatekeeper';
 import { parseDependencies } from '../issueDependencies';
 import { classifyIssueForTrigger } from '../../core/issueClassifier';
-import { Platform } from '@paysdoc/devplatform';
-import type { LaunchBoundary } from '../../core';
+import { REPO_INFO, TARGET_ARGS, makeBoundary } from './webhookGatekeeperFixtures';
 import type { IssueTracker } from '@paysdoc/devplatform';
-
-const REPO_INFO = { owner: 'acme', repo: 'target', platform: Platform.GitHub };
-const TARGET_ARGS = ['--target-repo', 'acme/target'];
 
 function spawnedScripts(): string[] {
   return (spawnMock.mock.calls as unknown as unknown[][]).flatMap((call) => (call[1] as string[]) ?? []);
-}
-
-function makeBoundary(overrides: Partial<Pick<IssueTracker, 'fetchLabels' | 'listIssues' | 'closeIssue' | 'applyLabel' | 'fetchIssue'>> = {}): LaunchBoundary {
-  const issueTracker = {
-    fetchLabels: vi.fn(() => [] as readonly string[]),
-    listIssues: vi.fn(() => []),
-    closeIssue: vi.fn(async () => true),
-    applyLabel: vi.fn(),
-    fetchIssue: vi.fn(),
-    ...overrides,
-  } as unknown as IssueTracker;
-  return { repoId: REPO_INFO, providers: { issueTracker } } as unknown as LaunchBoundary;
 }
 
 describe('classifyAndSpawnWorkflow — adw:upgrade short-circuit (Bug C′)', () => {

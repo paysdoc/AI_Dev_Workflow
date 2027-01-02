@@ -47,7 +47,7 @@ An issue is classified and routed to an orchestrator:
 | `/chore` | `adwChore.tsx` |
 | `/pr_review` | `adwPlanBuild.tsx` |
 
-An `adw:bug`, `adw:feature`, `adw:chore` or `adw:pr_review` label overrides the classifier, and `adw:none` keeps ADW away from the issue.
+An `adw:bug`, `adw:feature`, `adw:chore` or `adw:pr_review` label overrides the classifier, and `adw:none` keeps ADW away from the issue. The classifier answers Opt-Out for an issue that says ADW must not work it or is evidently a PRD (title `PRD: <name>`, first line `Not for ADW to implement: this Issue is a PRD.`); nothing is started, and a newly opened issue is labelled `adw:none`.
 
 **Webhook server:**
 
