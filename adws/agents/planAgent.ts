@@ -169,16 +169,8 @@ export async function runPrReviewPlanAgent(
   return runClaudeAgentWithCommand('/pr_review', args, 'PR Review Plan', outputFile, getModelForCommand('/pr_review', issueBody), getEffortForCommand('/pr_review', issueBody), undefined, statePath, cwd, contextPreamble, undefined, undefined, launchContext);
 }
 
-export async function runPlanAgent(
-  issue: Issue,
-  logsDir: string,
-  issueType: IssueClassSlashCommand = '/feature',
-  statePath?: string,
-  cwd?: string,
-  adwId?: string,
-  contextPreamble?: string,
-  launchContext?: AgentLaunchContext,
-): Promise<AgentResult> {
+/** The planning command's `$0` to `$3`. `$3` is an empty string, never absent, when no Parent PRD was delivered. */
+export function formatPlanAgentArgs(issue: Issue, adwId: string | undefined, parentPrdPath: string | undefined): string[] {
   const humanComments = issue.comments.filter(c => !isAdwComment(c.body));
 
   const latestActionableContent = [...issue.comments]
@@ -200,7 +192,21 @@ export async function runPlanAgent(
     })),
     actionableComment: latestActionableContent,
   });
-  const args = [String(issue.number), adwId || 'adw-unknown', issueJson];
+  return [String(issue.number), adwId || 'adw-unknown', issueJson, parentPrdPath ?? ''];
+}
+
+export async function runPlanAgent(
+  issue: Issue,
+  logsDir: string,
+  issueType: IssueClassSlashCommand = '/feature',
+  statePath?: string,
+  cwd?: string,
+  adwId?: string,
+  contextPreamble?: string,
+  launchContext?: AgentLaunchContext,
+  parentPrdPath?: string,
+): Promise<AgentResult> {
+  const args = formatPlanAgentArgs(issue, adwId, parentPrdPath);
   const outputFile = path.join(logsDir, 'plan-agent.jsonl');
 
   return runClaudeAgentWithCommand(issueType, args, 'Plan', outputFile, getModelForCommand(issueType, issue.body), getEffortForCommand(issueType, issue.body), undefined, statePath, cwd, contextPreamble, 'plan', undefined, launchContext);

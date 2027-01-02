@@ -9,7 +9,7 @@
  *
  * Environment variables:
  *   ADW_GH_STATE     — path of the forge state JSON (see ghShadowState.ts)
- *   ADW_GH_LOG       — path of the NDJSON log of writes, GraphQL calls and refused calls
+ *   ADW_GH_LOG       — path of the NDJSON log of writes, GraphQL calls, issue views and refused calls
  *   ADW_GH_LAND_PATH — optional: the repository a merged pull request is landed in (see ghShadowLanding.ts)
  */
 

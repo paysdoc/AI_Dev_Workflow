@@ -14,11 +14,13 @@ export interface GhRequest {
   body: unknown;
 }
 
-/** One line of the shadow's log: a write or GraphQL call as the REST request it stands for, or a call it refused. */
+/** One line of the shadow's log: a write or GraphQL call as the REST request it stands for, an issue view, or a call it refused. */
 export interface GhLogEntry {
-  kind: 'write' | 'graphql' | 'unsupported';
+  kind: 'write' | 'graphql' | 'read' | 'unsupported';
   argv: readonly string[];
   request?: GhRequest;
+  /** The issue an issue view asked for. */
+  issueNumber?: number;
 }
 
 export interface GhOutcome {

@@ -60,7 +60,10 @@ export class RegressionWorld extends World {
   /** The launch record T-SP4 matched, which T-SP5 reads. */
   matchedLaunch: readonly string[] | null = null;
 
-  /** Set by a scenario that plays the Claude CLI itself: returns the script `pointClaudeCodeAtStub` points `CLAUDE_CODE_PATH` at in place of the generic stub. */
+  /** The number of the issue each `gh issue view` of a harness run asked for, in the order the calls were made. */
+  issueReads: readonly number[] = [];
+
+  /** Set by a scenario that plays the Claude CLI itself: returns the script `pointClaudeCodeAtStub` and `harnessEnv` point `CLAUDE_CODE_PATH` at in place of the generic stub. */
   claudeCliStandIn?: () => string;
 
   /** Run last in, first out by the @regression After hook, each entry guarded, before the mock infrastructure is torn down. */

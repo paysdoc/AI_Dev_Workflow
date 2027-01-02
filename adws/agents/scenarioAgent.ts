@@ -18,6 +18,7 @@ export async function runScenarioAgent(
   adwId?: string,
   contextPreamble?: string,
   launchContext?: AgentLaunchContext,
+  parentPrdPath?: string,
 ): Promise<AgentResult> {
   const humanComments = issue.comments.filter(c => !isAdwComment(c.body));
   const latestActionableContent = [...issue.comments]
@@ -41,7 +42,8 @@ export async function runScenarioAgent(
   });
 
   return runCommandAgent(scenarioAgentConfig, {
-    args: [String(issue.number), adwId ?? 'adw-unknown', issueJson],
+    // `$3` is passed empty, never left out: a placeholder without an argument stays in the prompt as it is.
+    args: [String(issue.number), adwId ?? 'adw-unknown', issueJson, parentPrdPath ?? ''],
     logsDir,
     issueBody: issue.body,
     statePath,
