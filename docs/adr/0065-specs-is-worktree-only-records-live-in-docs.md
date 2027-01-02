@@ -8,7 +8,7 @@ provenance:
   - kind: transcript
     source: "Claude Code session f73f1e50, grill of 2026-10-20"
 supersedes: ["0056"]
-superseded-by: []
+superseded-by: ["0071"]
 ---
 
 # `specs/` is a worktree-only working directory; decision records and PRDs live in `docs/`
@@ -99,3 +99,4 @@ Checked on 2026-10-21 on dev at the merge of #1085:
 * Supersedes [ADR-0056](0056-planner-commits-only-the-plan.md) in part: the plan phase makes no commit at all, so the question of what that commit may carry no longer arises. The guard ADR-0056 asked for was never built and is now moot.
 * Deployment lag, not divergence: as of 2026-10-21 main had not been released since 2026-10-19, so the host still commits plans with the old code. Every run until the release leaves one tracked plan file on dev, and the host's daily docs-index sweep inspects dev with code that hardcodes the old record directory. The PRD's sequencing called for the release the same day #1076 merged (2026-10-20 18:57Z).
 * Facts established during the grill: 838 tracked files, 53% of the `git ls-files` byte count; the conditional-docs index went from 70 entries on 2026-09-01 to 47 after #810 and 50 on 2026-10-19 with the gate green, which is why the `app_docs/` side needed no further work.
+* Superseded in part by [ADR-0071](0071-prds-live-only-in-prd-issues.md): PRDs no longer live in `docs/prd/`; a PRD lives in a PRD Issue. The rest stands, including `docs/adr/` for decision records.

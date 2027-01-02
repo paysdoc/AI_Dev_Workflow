@@ -10,8 +10,9 @@ import type { IssueClassSlashCommand } from '../types/issueTypes';
 import { AgentStateManager } from '../core/agentState';
 
 import { isAdwRunningForIssue } from '../forge/workflowCommentsBase';
-import type { IssueClassificationResult } from '../core/issueClassifier';
+import type { IssueTypeClassification } from '../core/issueClassifier';
 import { parseDependencies } from './issueDependencies';
+import { applyOptOut } from './classificationOptOut';
 import { isCronAliveForRepo } from './cronProcessGuard';
 import { releaseIssueSpawnLock } from './spawnGate';
 import { evaluateCandidate } from './takeoverHandler';
@@ -51,6 +52,9 @@ export interface LabelRouting {
   persistInferredLabel?: boolean;
 }
 
+/** `opted_out_by_classification` means Classification answered Opt-Out and nothing was started. */
+export type ClassifyAndSpawnOutcome = 'spawned' | 'opted_out_by_classification' | 'not_spawned';
+
 /**
  * Accepts an optional pre-computed decision from the cron trigger to avoid
  * double-evaluation when the cron path has already called evaluateCandidate.
@@ -62,13 +66,13 @@ export async function classifyAndSpawnWorkflow(
   existingAdwId?: string,
   precomputedDecision?: CandidateDecision,
   labelRouting?: LabelRouting,
-): Promise<void> {
+): Promise<ClassifyAndSpawnOutcome> {
   const { repoId, providers: { issueTracker } } = boundary;
 
   if (readAuthGate() !== null) {
     log(`Issue #${issueNumber}: auth gate set, skipping spawn`, 'warn');
     releaseIssueSpawnLock(repoId, issueNumber);
-    return;
+    return 'not_spawned';
   }
 
   // fetchLabels is fail-open ([] on error) — the same "proceed when the check cannot
@@ -81,7 +85,7 @@ export async function classifyAndSpawnWorkflow(
   if (readAdwLabelNames(labels).optOut) {
     log(`Issue #${issueNumber}: opted out via adw:none, skipping spawn`);
     if (precomputedDecision) releaseIssueSpawnLock(repoId, issueNumber);
-    return;
+    return 'not_spawned';
   }
 
   // Upgrade-tracking issues (adw:upgrade) are driven solely by adwUpgrade.tsx, never by
@@ -95,7 +99,7 @@ export async function classifyAndSpawnWorkflow(
     log(`Issue #${issueNumber}: adw:upgrade tracking issue, routing to adwUpgrade`, 'success');
     spawnDetached('bunx', ['tsx', 'adws/adwUpgrade.tsx', String(issueNumber), ...targetRepoArgs]);
     releaseIssueSpawnLock(repoId, issueNumber);
-    return;
+    return 'spawned';
   }
 
   // Enforce the takeover decision before any spawn.
@@ -103,17 +107,17 @@ export async function classifyAndSpawnWorkflow(
 
   if (decision.kind === 'defer_live_holder') {
     log(`Issue #${issueNumber}: live holder (pid ${decision.holderPid}) owns this issue, deferring`);
-    return;
+    return 'not_spawned';
   }
 
   if (decision.kind === 'skip_terminal') {
     log(`Issue #${issueNumber}: terminal stage "${decision.terminalStage}", skipping spawn`);
-    return;
+    return 'not_spawned';
   }
 
   if (decision.kind === 'escalate_human_gated') {
     log(`Issue #${issueNumber}: resume cap reached, escalated adwId=${decision.adwId} → human_gated (awaiting ## Retry)`, 'warn');
-    return;
+    return 'not_spawned';
   }
 
   if (decision.kind === 'take_over_adwId') {
@@ -123,18 +127,27 @@ export async function classifyAndSpawnWorkflow(
     log(`Issue #${issueNumber}: taking over adwId=${adwId} derivedStage=${derivedStage}, spawning ${workflowScript}`, 'success');
     spawnDetached('bunx', ['tsx', workflowScript, String(issueNumber), adwId, ...targetRepoArgs]);
     releaseIssueSpawnLock(repoId, issueNumber);
-    return;
+    return 'spawned';
   }
 
   try {
-    const classification = labelRouting?.precomputedClassification
-      ? { issueType: labelRouting.precomputedClassification, success: true as const, issueTitle: labelRouting.issueTitle, adwId: undefined }
-      : await classifyIssueForTrigger(issueNumber, { fetchIssue: (n) => issueTracker.fetchIssue(n) });
+    const fromLabel: IssueTypeClassification | undefined = labelRouting?.precomputedClassification
+      ? { outcome: 'issue_type', issueType: labelRouting.precomputedClassification, success: true, issueTitle: labelRouting.issueTitle }
+      : undefined;
+    const classification = fromLabel ?? await classifyIssueForTrigger(issueNumber, { fetchIssue: (n) => issueTracker.fetchIssue(n) });
+
+    // The label is written before the lock is released, so whatever looks at the issue next already sees adw:none.
+    if (classification.outcome === 'opt_out') {
+      log(`Issue #${issueNumber}: Classification answered Opt-Out, starting nothing`, 'success');
+      applyOptOut(repoId, issueNumber, issueTracker);
+      releaseIssueSpawnLock(repoId, issueNumber);
+      return 'opted_out_by_classification';
+    }
 
     if (await isAdwRunningForIssue(issueNumber, issueTracker)) {
       log(`Issue #${issueNumber}: another ADW workflow started during classification, aborting spawn`);
       releaseIssueSpawnLock(repoId, issueNumber);
-      return;
+      return 'not_spawned';
     }
 
     const workflowScript = getWorkflowScript(classification.issueType);
@@ -144,6 +157,7 @@ export async function classifyAndSpawnWorkflow(
     spawnDetached('bunx', ['tsx', workflowScript, String(issueNumber), adwId, '--issue-type', classification.issueType, ...targetRepoArgs]);
     releaseIssueSpawnLock(repoId, issueNumber);
     persistInferredLabel(issueNumber, classification, labelRouting, issueTracker);
+    return 'spawned';
   } catch (err) {
     releaseIssueSpawnLock(repoId, issueNumber);
     throw err;
@@ -153,7 +167,7 @@ export async function classifyAndSpawnWorkflow(
 /** Isolated from its spawn so the write is exercisable on its own. */
 export function persistInferredLabel(
   issueNumber: number,
-  classification: Pick<IssueClassificationResult, 'issueType' | 'success'>,
+  classification: IssueTypeClassification,
   labelRouting: LabelRouting | undefined,
   issueTracker: Pick<IssueTracker, 'applyLabel'>,
 ): void {

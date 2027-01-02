@@ -10,6 +10,16 @@ You are the Scenario Writer Agent. Your job is to write the BDD scenarios that p
 - `$0` — Issue number
 - `$1` — ADW workflow ID
 - `$2` — Issue JSON (stringified object with `number`, `title`, `body`, `state`, `author`, `labels`, `createdAt`, `comments`, `actionableComment`)
+- `$3` — `parentPrdPath`: path of the file that holds the body of the issue's Parent PRD, relative to the working directory; empty when there is none (see Parent PRD)
+
+## Parent PRD
+
+`parentPrdPath` is empty unless the issue names a Parent PRD, the PRD Issue it was sliced from, and ADW delivered it. Then it is the path of a file in the working directory that holds the body of that PRD Issue.
+
+- The file is background for the issue, not a second requirement. Read the sections of it that the issue cites, and only as much around them as you need to understand them.
+- Where the issue and the PRD differ, the issue wins. Write scenarios for what the issue asks, and none for behaviour that only the PRD asks for.
+- Do not name the file in a scenario or in your output: the agents that work from them do not receive it.
+- When `parentPrdPath` is empty, work from the issue alone.
 
 ## Scenario format — Gherkin mandate
 
@@ -94,7 +104,7 @@ Resolve the **per-issue directory** as:
 
 ### 2. Parse the issue
 
-Parse the JSON from `$2` to extract the issue details. Use the issue body and title to understand the requirements. List its acceptance criteria, and decide for each whether it is observable at a Real Boundary of the target (see Layer Rule).
+Parse the JSON from `$2` to extract the issue details. Use the issue body and title to understand the requirements. When `parentPrdPath` is not empty, read the sections of that file that the issue cites (see Parent PRD). List the issue's acceptance criteria, and decide for each whether it is observable at a Real Boundary of the target (see Layer Rule).
 
 ### 3. Read existing scenario files
 

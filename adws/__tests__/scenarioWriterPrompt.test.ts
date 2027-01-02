@@ -63,7 +63,20 @@ const NOMINATION_RULES: Readonly<Record<string, readonly string[]>> = {
   'nominates only a scenario it creates in its own per-issue file': ['`<perIssueDir>/feature-$0.feature`'],
 };
 
-const VOCABULARY_PREFERENCE = ['Vocabulary preference', 'prefer phrases already registered', 'features/regression/vocabulary.md'];
+const ARGUMENTS = '## Arguments';
+const PARENT_PRD = '## Parent PRD';
+const PARSE_STEP = '### 2. Parse the issue';
+
+const PARENT_PRD_RULES: Readonly<Record<string, readonly string[]>> = {
+  'calls the file background for the issue': ['background for the issue'],
+  'sends the agent to the sections the issue cites': ['Read the sections of it that the issue cites'],
+  'lets the issue win where the issue and the PRD differ': ['Where the issue and the PRD differ, the issue wins'],
+  'writes no scenario for what only the PRD asks for': ['none for behaviour that only the PRD asks for'],
+  'keeps the file out of the scenarios and the output': ['Do not name the file in a scenario or in your output'],
+  'works from the issue alone when the path is empty': ['When `parentPrdPath` is empty, work from the issue alone'],
+};
+
+const VOCABULARY_PREFERENCE =['Vocabulary preference', 'prefer phrases already registered', 'features/regression/vocabulary.md'];
 const REGRESSION_SWEEP = ['tag maintenance sweep', '@regression maintenance', 'Promote (add `@regression`)', 'Demote (remove `@regression`)'];
 
 const missingFrom = (text: string, phrases: readonly string[]): string[] => phrases.filter((phrase) => !text.includes(phrase));
@@ -78,6 +91,23 @@ function outputStep(): string {
 describe('scenario_writer.md states the layer rule', () => {
   it.each(Object.entries(LAYER_RULES))('%s', (_rule, phrases) => {
     expect(missingFrom(section(LAYER_RULE), phrases), 'phrases the section lacks').toEqual([]);
+  });
+});
+
+describe('scenario_writer.md takes the path of the Parent PRD', () => {
+  it('declares parentPrdPath as $3 under ## Arguments and uses $3 nowhere else', () => {
+    const declared = section(ARGUMENTS).split('\n').filter((line) => line.startsWith('- `$3` — `parentPrdPath`'));
+
+    expect(declared).toHaveLength(1);
+    expect(prompt.split('$3')).toHaveLength(2);
+  });
+
+  it.each(Object.entries(PARENT_PRD_RULES))('%s', (_rule, phrases) => {
+    expect(missingFrom(section(PARENT_PRD), phrases), 'phrases the section lacks').toEqual([]);
+  });
+
+  it('has the agent read the cited sections in step 2', () => {
+    expect(section(PARSE_STEP)).toContain('read the sections of that file that the issue cites (see Parent PRD)');
   });
 });
 

@@ -1,11 +1,14 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type * as http from 'http';
 
-const { auditPassMock, promotionPassMock, handleIssueClosedEventMock, reportWebhookEventFailureMock } = vi.hoisted(() => ({
+const { auditPassMock, promotionPassMock, handleIssueClosedEventMock, reportWebhookEventFailureMock, fetchIssueMock, listIssuesMock, closeIssueMock } = vi.hoisted(() => ({
   auditPassMock: vi.fn((_deps: unknown): Promise<unknown> => Promise.resolve({ kind: 'skipped', reason: 'nothing_to_decide' })),
   promotionPassMock: vi.fn((_deps: unknown): Promise<unknown> => Promise.resolve({ kind: 'skipped', reason: 'nothing_to_decide' })),
   handleIssueClosedEventMock: vi.fn((..._args: unknown[]) => Promise.resolve({ status: 'cleaned', worktreesRemoved: 0, branchDeleted: false })),
   reportWebhookEventFailureMock: vi.fn(),
+  fetchIssueMock: vi.fn(),
+  listIssuesMock: vi.fn(),
+  closeIssueMock: vi.fn(),
 }));
 
 vi.mock('../regressionAuditDecisionPass', () => ({ runRegressionAuditDecisionPass: auditPassMock }));
@@ -38,7 +41,10 @@ import type { TargetRepoInfo } from '../../types/issueTypes';
 const ISSUE = 117;
 const TARGET_REPOSITORY = { full_name: 'acme/target', clone_url: 'https://example.invalid/acme/target.git' };
 
-const boundary = { repoId: { owner: 'acme', repo: 'target', platform: Platform.GitHub } } as unknown as LaunchBoundary;
+const boundary = {
+  repoId: { owner: 'acme', repo: 'target', platform: Platform.GitHub },
+  providers: { issueTracker: { fetchIssue: fetchIssueMock, listIssues: listIssuesMock, closeIssue: closeIssueMock } },
+} as unknown as LaunchBoundary;
 
 function mintForTarget(targetRepo: TargetRepoInfo | null): LaunchBoundary | undefined {
   return targetRepo?.owner === 'acme' && targetRepo.repo === 'target' ? boundary : undefined;
@@ -48,12 +54,13 @@ interface Delivery {
   readonly action?: string;
   readonly labels?: readonly string[];
   readonly repository?: Record<string, unknown> | null;
+  readonly body?: string | null;
 }
 
-function dispatchIssueEvent({ action = 'closed', labels = [], repository = TARGET_REPOSITORY }: Delivery): unknown {
+function dispatchIssueEvent({ action = 'closed', labels = [], repository = TARGET_REPOSITORY, body }: Delivery): unknown {
   const payload = {
     action,
-    issue: { number: ISSUE, state: 'closed', state_reason: 'completed', labels: labels.map((name) => ({ name })) },
+    issue: { number: ISSUE, state: 'closed', state_reason: 'completed', labels: labels.map((name) => ({ name })), body },
     ...(repository === null ? {} : { repository }),
   };
   const req = { headers: { 'x-github-event': 'issues' } } as unknown as http.IncomingMessage;
@@ -68,16 +75,16 @@ function settle(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.stubEnv('GITHUB_WEBHOOK_SECRET', '');
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 describe('dispatchWebhookEvent — issues.closed and the decision passes', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.stubEnv('GITHUB_WEBHOOK_SECRET', '');
-  });
-
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
   it("an issues.closed event for a regression-audit issue runs the audit decision pass with the boundary minted for the event's repository, and no promotion pass", async () => {
     dispatchIssueEvent({ labels: ['adw:none', 'regression-audit'] });
 
@@ -148,5 +155,76 @@ describe('dispatchWebhookEvent — issues.closed and the decision passes', () =>
     expect(response).toEqual({ status: 'ignored' });
     expect(auditPassMock).not.toHaveBeenCalled();
     expect(handleIssueClosedEventMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('dispatchWebhookEvent — issues.closed and the Parent PRD', () => {
+  const PARENT_PRD = 1207;
+  const NAMES_PARENT_PRD = `## Parent PRD\n\n#${PARENT_PRD}`;
+
+  beforeEach(() => {
+    fetchIssueMock.mockResolvedValue({ number: PARENT_PRD, state: 'OPEN', labels: ['adw:none'] });
+    listIssuesMock.mockReturnValue([]);
+    closeIssueMock.mockResolvedValue(true);
+  });
+
+  function expectNoTrackerCall(): void {
+    expect(fetchIssueMock).not.toHaveBeenCalled();
+    expect(listIssuesMock).not.toHaveBeenCalled();
+    expect(closeIssueMock).not.toHaveBeenCalled();
+  }
+
+  it("closes the Parent PRD of the last open child through the tracker of the event's repository and answers processing", async () => {
+    const response = dispatchIssueEvent({ body: NAMES_PARENT_PRD });
+
+    expect(response).toEqual({ status: 'processing', issue: ISSUE });
+    await vi.waitFor(() => expect(closeIssueMock).toHaveBeenCalledWith(PARENT_PRD, `Closed by ADW: #${ISSUE} was the last open Issue naming this PRD as its Parent PRD.`));
+    expect(fetchIssueMock).toHaveBeenCalledWith(PARENT_PRD);
+    expect(listIssuesMock).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['no body', undefined],
+    ['a null body', null],
+    ['a body that names no Parent PRD', '## What to build\n\nSomething.'],
+  ])('makes no tracker call for a closed issue with %s', async (_description, body) => {
+    dispatchIssueEvent({ body });
+    await settle();
+
+    expectNoTrackerCall();
+  });
+
+  it("makes no tracker call when no boundary could be minted for the event's repository", async () => {
+    dispatchIssueEvent({ body: NAMES_PARENT_PRD, repository: { full_name: 'acme/elsewhere', clone_url: 'https://example.invalid/acme/elsewhere.git' } });
+    await settle();
+
+    expectNoTrackerCall();
+  });
+
+  it('makes no tracker call for an issue that is reopened rather than closed', async () => {
+    dispatchIssueEvent({ action: 'reopened', body: NAMES_PARENT_PRD });
+    await settle();
+
+    expectNoTrackerCall();
+  });
+
+  it.each([
+    ['fetching', fetchIssueMock],
+    ['listing', listIssuesMock],
+    ['closing', closeIssueMock],
+  ])("reports a failure while %s with the event's context, and still answers, cleans up and runs the decision pass", async (_step, trackerCall) => {
+    const failure = new Error('forge down');
+    trackerCall.mockImplementation(() => {
+      throw failure;
+    });
+
+    const response = dispatchIssueEvent({ labels: ['regression-audit'], body: NAMES_PARENT_PRD });
+
+    expect(response).toEqual({ status: 'processing', issue: ISSUE });
+    await vi.waitFor(() => expect(reportWebhookEventFailureMock).toHaveBeenCalledWith(expect.objectContaining({ event: 'issues', repo: 'acme/target', issueNumber: ISSUE }), failure));
+    await settle();
+    expect(reportWebhookEventFailureMock).toHaveBeenCalledOnce();
+    expect(handleIssueClosedEventMock).toHaveBeenCalled();
+    expect(auditPassMock).toHaveBeenCalled();
   });
 });

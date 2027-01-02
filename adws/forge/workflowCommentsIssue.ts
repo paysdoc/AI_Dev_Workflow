@@ -331,6 +331,13 @@ export function formatWorkflowComment(stage: WorkflowStage, ctx: WorkflowContext
 }
 
 /**
+ * Context-free. One line with no `##` heading, so it maps to no lifecycle stage.
+ */
+export function formatParentPrdWarningComment(adwId: string, detail: string): string {
+  return `:warning: **Parent PRD not delivered:** ${detail}. Planning proceeds from this issue alone. **ADW ID:** \`${adwId}\`` + ADW_SIGNATURE;
+}
+
+/**
  * Context-free (no WorkflowContext).
  */
 export function formatHumanGatedComment(adwId: string, attempts: number, max: number): string {

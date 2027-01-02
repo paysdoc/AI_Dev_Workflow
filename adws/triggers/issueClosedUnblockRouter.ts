@@ -11,6 +11,7 @@ import { extractDependencies } from './issueDependencies';
 import { checkIssueEligibility } from './issueEligibility';
 import type { EligibilityResult } from './issueEligibility';
 import { classifyAndSpawnWorkflow } from './webhookGatekeeper';
+import type { ClassifyAndSpawnOutcome } from './webhookGatekeeper';
 
 export interface OpenIssue {
   number: number;
@@ -31,7 +32,7 @@ export interface DependencyUnblockDeps {
   listOpenIssues: () => OpenIssue[];
   extractDependents: (issueBody: string, issueNumber: number) => Promise<number[]>;
   checkEligibility: (issueNumber: number, issueBody: string) => Promise<EligibilityResult>;
-  spawn: (issueNumber: number, targetRepoArgs: string[]) => Promise<void>;
+  spawn: (issueNumber: number, targetRepoArgs: string[]) => Promise<ClassifyAndSpawnOutcome>;
   logger: (message: string, level?: LogLevel) => void;
 }
 

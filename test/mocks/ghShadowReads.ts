@@ -1,7 +1,8 @@
 /**
- * The `gh` calls the shadow answers from the forge state and logs nothing for: the token, the
- * repository's default branch, issue and pull-request views and lists, and the REST reads ADW makes
- * through `gh api`. A call naming another repository gets gh's answer for one it cannot find. Pure.
+ * The `gh` calls the shadow answers from the forge state: the token, the repository's default
+ * branch, issue and pull-request views and lists, and the REST reads ADW makes through `gh api`.
+ * Only an issue view is logged, by the number it asks for. A call naming another repository gets
+ * gh's answer for one it cannot find. Pure.
  */
 
 import {
@@ -83,7 +84,12 @@ function view(
   return projected && printJson(projected, lastValue(parsed, '--jq'));
 }
 
-const issueView: GhHandler = (args, context) => view(args, context, (state, number) => state.issues[number], notAnIssue);
+/** Logged with no request, so the replay sends nothing for it. */
+const issueView: GhHandler = (args, context) => {
+  const outcome = view(args, context, (state, number) => state.issues[number], notAnIssue);
+  const asked = parseArgs(args, VIEW_FLAGS)?.positionals[0];
+  return outcome && { ...outcome, log: { kind: 'read', argv: context.argv, issueNumber: Number(asked) } };
+};
 
 const prView: GhHandler = (args, context) => view(args, context, (state, number) => state.pullRequests[number], notAPullRequest);
 

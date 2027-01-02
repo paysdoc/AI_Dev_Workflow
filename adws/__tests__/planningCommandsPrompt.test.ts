@@ -5,10 +5,11 @@ import * as path from 'path';
 
 /**
  * `feature.md`, `bug.md` and `chore.md` are prompts, and all three must tell the planner the same thing about work that is not
- * meant to change what the code does. `feature.md` and `bug.md` must also state the same layer rule and read the unit-test switch
- * the same way. They cannot share one text, so these tests compare them with each other and pin the rules the shared texts carry:
- * a drift would surface only as plans without a behavioural equivalence step, as plans that leave the variants and edge cases of
- * an issue to scenarios, or as unit tests planned where the switch turns them off.
+ * meant to change what the code does, and about the Parent PRD of an issue. `feature.md` and `bug.md` must also state the same
+ * layer rule and read the unit-test switch the same way. They cannot share one text, so these tests compare them with each other
+ * and pin the rules the shared texts carry: a drift would surface only as plans without a behavioural equivalence step, as plans
+ * that leave the variants and edge cases of an issue to scenarios, as unit tests planned where the switch turns them off, or as a
+ * PRD that the planner takes for a second requirement.
  */
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../..');
@@ -18,6 +19,7 @@ type PlanningCommand = (typeof COMMANDS)[number];
 const SECTION = '## Behavioural Equivalence';
 const LAYER_SECTION = '## Scenarios and Unit Tests';
 const LAYER_COMMANDS = ['feature', 'bug'] as const;
+const PARENT_PRD_SECTION = '## Parent PRD';
 const PLANNER_PROMPTS = ['feature', 'bug', 'chore', 'patch'] as const;
 
 const VALIDATION_PLACEHOLDER = '<if the plan has a behavioural equivalence step, list the command that runs its comparison; see Behavioural Equivalence above>';
@@ -67,6 +69,15 @@ const LAYER_RULES: Readonly<Record<string, readonly string[]>> = {
   'directs the variants and edge cases to the unit-test section': ['variants, edge cases and error cases', '`### Unit Tests`'],
   'has the build agent write only the unit tests the plan names': ['the unit tests the plan names and no others', 'no longer writes a unit test for each scenario'],
   'leaves the unit tests to the switch': ['When unit tests are disabled'],
+};
+
+const PARENT_PRD_RULES: Readonly<Record<string, readonly string[]>> = {
+  'names the variable that holds the path': ['`parentPrdPath`'],
+  'calls the file background for the issue': ['background for the issue'],
+  'sends the planner to the sections the issue cites': ['Read the sections of it that the issue cites'],
+  'lets the issue win where the issue and the PRD differ': ['Where the issue and the PRD differ, the issue wins'],
+  'plans from the issue alone when the path is empty': ['plan from the issue alone'],
+  'keeps the file out of the plan': ['Do not name the file in the plan'],
 };
 
 function linesOf(command: PlanningCommand): string[] {
@@ -190,5 +201,36 @@ describe.each(PLANNER_PROMPTS)('%s.md', (command) => {
     const text = readCommand(command);
 
     expect(text).not.toContain('include those documentation files');
+  });
+});
+
+describe('the planning commands take the path of the Parent PRD', () => {
+  it.each(COMMANDS)('%s.md declares parentPrdPath as $3 under ## Variables', (command) => {
+    const declared = section(linesOf(command), '## Variables').filter((line) => line.startsWith('parentPrdPath: $3'));
+
+    expect(declared).toHaveLength(1);
+  });
+
+  it.each(COMMANDS)('%s.md has one ## Parent PRD section, after ## Plan Format and before ## Report', (command) => {
+    const lines = linesOf(command);
+    const at = lines.indexOf(PARENT_PRD_SECTION);
+
+    expect(lines.filter((line) => line === PARENT_PRD_SECTION)).toHaveLength(1);
+    expect(at).toBeGreaterThan(lines.indexOf('## Plan Format'));
+    expect(at).toBeLessThan(lines.indexOf('## Report'));
+  });
+
+  it.each(['bug', 'chore'] as const)('%s.md says the same as feature.md in ## Parent PRD, word for word', (command) => {
+    expect(section(linesOf(command), PARENT_PRD_SECTION)).toEqual(section(linesOf('feature'), PARENT_PRD_SECTION));
+  });
+});
+
+describe.each(COMMANDS)('%s.md section ## Parent PRD', (command) => {
+  const text = (): string => section(linesOf(command), PARENT_PRD_SECTION).join('\n');
+
+  it.each(Object.entries(PARENT_PRD_RULES))('%s', (_rule, phrases) => {
+    const missing = phrases.filter((phrase) => !text().includes(phrase));
+
+    expect(missing, `phrases the section lacks`).toEqual([]);
   });
 });

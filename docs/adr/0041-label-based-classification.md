@@ -16,7 +16,7 @@ provenance:
   - kind: recalled
     source: "Martin Koster, 2026-10-01"
 supersedes: ["0007"]
-superseded-by: []
+superseded-by: ["0070"]
 ---
 
 # Issues are classified by `adw:*` labels; issue text never triggers a workflow
@@ -78,3 +78,4 @@ Checked against the code on 2026-09-29:
 
 * `ADW_LABEL_DEFINITIONS` now holds eight labels; `adw:unverified` and `adw:blocked` were added after the PRD, which lists six.
 * Settled (owner, 2026-10-01): conflicting classification labels are refused on `issues.opened` and by the cron, and nowhere else. On every other spawn path (a comment on the issue, a dependency closing) `classifyIssueForTrigger` lets the conflict fall through to the LLM, and that is accepted: a comment is an explicit request, and the owner ruled the dependency-closure path the same way. This narrows the PRD, which refused such an issue everywhere. One effect is known: the cron refuses an issue that a closing dependency will spawn. `adw:none` overrides on every path; see Divergence.
+* Superseded in part by [ADR-0070](0070-classification-may-opt-an-issue-out.md): `adw:none` is no longer set only by a person, and an unlabelled issue is no longer always worked. Classification may answer Opt-Out and write the label itself. Classification by labels, the label override, the routes on `issues.opened` and the absence of text triggers all stand.

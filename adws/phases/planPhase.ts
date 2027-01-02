@@ -18,6 +18,7 @@ import {
 import type { WorkflowConfig } from './workflowInit';
 import { workflowLaunchContext } from './workflowRepoIdentity';
 import { parkIfPlanLost } from './lostPlanGate';
+import { deliverParentPrdForWorkflow } from './parentPrdDelivery';
 import { BUILD_COMPLETE_MARKER } from './progressGate';
 import { BoardStatus } from '@paysdoc/devplatform';
 
@@ -81,7 +82,8 @@ export async function executePlanPhase(config: WorkflowConfig): Promise<{ costUs
       execution: AgentStateManager.createExecutionState('running'),
     });
 
-    const planResult = await runPlanAgent(issue, logsDir, issueType, planAgentStatePath, worktreePath, adwId, config.installContext, workflowLaunchContext(config));
+    const parentPrdPath = await deliverParentPrdForWorkflow(config);
+    const planResult = await runPlanAgent(issue, logsDir, issueType, planAgentStatePath, worktreePath, adwId, config.installContext, workflowLaunchContext(config), parentPrdPath);
 
     if (!planResult.success) {
       AgentStateManager.writeState(planAgentStatePath, {
