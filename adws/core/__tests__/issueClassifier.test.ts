@@ -233,6 +233,28 @@ describe('classifyIssueForTrigger — adw:* label override', () => {
     expect(mockClassify).toHaveBeenCalledTimes(1);
     expect(result.issueType).toBe('/chore');
   });
+
+  it('adw:none on the fetched issue is an Opt-Out with the issue title, and the classifier is not called', async () => {
+    const issue = makeClassifiableIssue({ number: 621, title: 'opted out issue', labels: ['adw:none'] });
+    const mockClassify = vi.fn();
+    const deps: ClassifyIssueForTriggerDeps = { fetchIssue: vi.fn().mockResolvedValue(issue), classifyWith: mockClassify };
+
+    const result = await classifyIssueForTrigger(621, deps);
+
+    expect(result).toEqual({ outcome: 'opt_out', success: true, issueTitle: issue.title });
+    expect(mockClassify).not.toHaveBeenCalled();
+  });
+
+  it('adw:none beside a classification label is an Opt-Out, and the classifier is not called', async () => {
+    const issue = makeClassifiableIssue({ number: 622, title: 'opted out bug', labels: ['adw:none', 'adw:bug'] });
+    const mockClassify = vi.fn();
+    const deps: ClassifyIssueForTriggerDeps = { fetchIssue: vi.fn().mockResolvedValue(issue), classifyWith: mockClassify };
+
+    const result = await classifyIssueForTrigger(622, deps);
+
+    expect(result).toEqual({ outcome: 'opt_out', success: true, issueTitle: issue.title });
+    expect(mockClassify).not.toHaveBeenCalled();
+  });
 });
 
 describe('classifyGitHubIssue — /adw_init safety', () => {

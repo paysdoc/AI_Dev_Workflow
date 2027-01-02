@@ -5,13 +5,14 @@ import { log, generateAdwId, REPO_ROOT, LOGS_DIR } from '../core';
 import type { LaunchBoundary } from '../core';
 import type { IssueTracker, RepoIdentifier } from '@paysdoc/devplatform';
 import { classifyIssueForTrigger, getWorkflowScript } from '../core/issueClassifier';
-import { issueTypeToAdwLabel, ADW_NONE_LABEL, ADW_UPGRADE_LABEL, readAdwLabelNames } from '../core/adwLabels';
+import { issueTypeToAdwLabel, ADW_UPGRADE_LABEL, readAdwLabelNames } from '../core/adwLabels';
 import type { IssueClassSlashCommand } from '../types/issueTypes';
 import { AgentStateManager } from '../core/agentState';
 
 import { isAdwRunningForIssue } from '../forge/workflowCommentsBase';
-import type { IssueClassificationResult, IssueTypeClassification } from '../core/issueClassifier';
+import type { IssueTypeClassification } from '../core/issueClassifier';
 import { parseDependencies } from './issueDependencies';
+import { applyOptOut } from './classificationOptOut';
 import { isCronAliveForRepo } from './cronProcessGuard';
 import { releaseIssueSpawnLock } from './spawnGate';
 import { evaluateCandidate } from './takeoverHandler';
@@ -138,7 +139,7 @@ export async function classifyAndSpawnWorkflow(
     // The label is written before the lock is released, so whatever looks at the issue next already sees adw:none.
     if (classification.outcome === 'opt_out') {
       log(`Issue #${issueNumber}: Classification answered Opt-Out, starting nothing`, 'success');
-      persistInferredLabel(issueNumber, classification, labelRouting, issueTracker);
+      applyOptOut(repoId, issueNumber, issueTracker);
       releaseIssueSpawnLock(repoId, issueNumber);
       return 'opted_out_by_classification';
     }
@@ -163,15 +164,15 @@ export async function classifyAndSpawnWorkflow(
   }
 }
 
-/** Isolated from its spawn so the write is exercisable on its own. An Opt-Out's inferred label is `adw:none`. */
+/** Isolated from its spawn so the write is exercisable on its own. */
 export function persistInferredLabel(
   issueNumber: number,
-  classification: IssueClassificationResult,
+  classification: IssueTypeClassification,
   labelRouting: LabelRouting | undefined,
   issueTracker: Pick<IssueTracker, 'applyLabel'>,
 ): void {
   if (!labelRouting?.persistInferredLabel || !classification.success) return;
-  const label = classification.outcome === 'opt_out' ? ADW_NONE_LABEL : issueTypeToAdwLabel(classification.issueType);
+  const label = issueTypeToAdwLabel(classification.issueType);
   if (!label) return;
   try {
     issueTracker.applyLabel(issueNumber, label);
