@@ -54,12 +54,20 @@ function workflowConfig(issueBody: string, overrides: Partial<ParentPrdWorkflowC
   return {
     adwId: 'abc123',
     issueNumber: ISSUE_NUMBER,
-    issue: { body: issueBody },
+    issue: { body: issueBody, comments: [] },
     worktreePath: worktree,
     orchestratorStatePath: stateDir,
     repoContext: { repoId: REPO, issueTracker: { fetchIssue, commentOnIssue } },
     ...overrides,
   };
+}
+
+const UNRESOLVED_BODY = bodyNaming('docs/prd/dashboard.md');
+const UNRESOLVED_DETAIL = 'the `## Parent PRD` section names no issue as `#N` or `owner/repo#N`';
+
+function workflowConfigWithComment(issueBody: string, commentBody: string): ParentPrdWorkflowConfig {
+  const comment = { id: '1', body: commentBody, author: 'tester', createdAt: '2026-01-02T00:00:00Z' };
+  return workflowConfig(issueBody, { issue: { body: issueBody, comments: [comment] } });
 }
 
 beforeEach(() => {
@@ -233,5 +241,48 @@ describe('deliverParentPrdForWorkflow', () => {
     expect(fetchIssue).not.toHaveBeenCalled();
     expect(commentOnIssue).not.toHaveBeenCalled();
     expect(nothingWritten()).toBe(true);
+  });
+
+  it('shares one delivery between two calls on one config made before the first settles', async () => {
+    const config = workflowConfig(NAMING_THE_PRD);
+
+    await expect(Promise.all([deliverParentPrdForWorkflow(config), deliverParentPrdForWorkflow(config)])).resolves.toEqual([PRD_FILE, PRD_FILE]);
+
+    expect(fetchIssue).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers a later call on the same config without fetching again', async () => {
+    const config = workflowConfig(NAMING_THE_PRD);
+
+    await deliverParentPrdForWorkflow(config);
+    await expect(deliverParentPrdForWorkflow(config)).resolves.toBe(PRD_FILE);
+
+    expect(fetchIssue).toHaveBeenCalledTimes(1);
+  });
+
+  it('posts one warning for two calls on one config', async () => {
+    const config = workflowConfig(bodyNaming('docs/prd/dashboard.md'));
+
+    await expect(Promise.all([deliverParentPrdForWorkflow(config), deliverParentPrdForWorkflow(config)])).resolves.toEqual([undefined, undefined]);
+
+    expect(commentOnIssue).toHaveBeenCalledTimes(1);
+  });
+
+  it('posts no second warning when an earlier run of the workflow left the same one on the issue', async () => {
+    const config = workflowConfigWithComment(UNRESOLVED_BODY, formatParentPrdWarningComment('abc123', UNRESOLVED_DETAIL));
+
+    await expect(deliverParentPrdForWorkflow(config)).resolves.toBeUndefined();
+
+    expect(commentOnIssue).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['one of another ADW ID', formatParentPrdWarningComment('def456', UNRESOLVED_DETAIL)],
+    ['one of this ADW ID with another reason', formatParentPrdWarningComment('abc123', 'the `## Parent PRD` section is empty')],
+  ])('still posts the warning when the issue carries a different one: %s', async (_label, earlier) => {
+    await expect(deliverParentPrdForWorkflow(workflowConfigWithComment(UNRESOLVED_BODY, earlier))).resolves.toBeUndefined();
+
+    expect(commentOnIssue).toHaveBeenCalledTimes(1);
+    expect(commentOnIssue).toHaveBeenCalledWith(ISSUE_NUMBER, formatParentPrdWarningComment('abc123', UNRESOLVED_DETAIL));
   });
 });

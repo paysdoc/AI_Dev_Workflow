@@ -86,7 +86,7 @@ export function harnessEnv(world: RegressionWorld, harness: SubprocessHarness, o
     GITHUB_PAT: FAKE_PAT,
     // An empty value falls back to EUR, and a completed workflow then fetches rates from the network; a comma names no currency once split.
     COST_REPORT_CURRENCIES: ',',
-    CLAUDE_CODE_PATH: CLAUDE_CLI_STUB,
+    CLAUDE_CODE_PATH: world.claudeCliStandIn?.() ?? CLAUDE_CLI_STUB,
     TARGET_REPOS_DIR: harness.targetReposDir,
     HOME: harness.homeDir,
     ADW_TARGET_GUARDRAILS: 'off',

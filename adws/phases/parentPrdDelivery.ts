@@ -27,7 +27,7 @@ export interface ParentPrdDeliveryInput {
 export interface ParentPrdWorkflowConfig {
   readonly adwId: string;
   readonly issueNumber: number;
-  readonly issue: Pick<Issue, 'body'>;
+  readonly issue: Pick<Issue, 'body' | 'comments'>;
   readonly worktreePath: string;
   readonly orchestratorStatePath: string;
   readonly repoContext?: {
@@ -106,15 +106,18 @@ function record(config: ParentPrdWorkflowConfig, message: string, level: 'info' 
 
 /** A comment that cannot be posted never stops the workflow. */
 function postWarning(issueTracker: Pick<IssueTracker, 'commentOnIssue'>, config: ParentPrdWorkflowConfig, detail: string): void {
+  const warning = formatParentPrdWarningComment(config.adwId, detail);
+  // An earlier run of this workflow may have left the same warning on the issue before it was paused or taken over.
+  if (config.issue.comments.some((comment) => comment.body === warning)) return;
+
   try {
-    issueTracker.commentOnIssue(config.issueNumber, formatParentPrdWarningComment(config.adwId, detail));
+    issueTracker.commentOnIssue(config.issueNumber, warning);
   } catch (error) {
     log(`Failed to post the Parent PRD warning on issue #${config.issueNumber}: ${error}`, 'error');
   }
 }
 
-/** The delivered file's path, relative to the worktree, or `undefined` when nothing was delivered. */
-export async function deliverParentPrdForWorkflow(config: ParentPrdWorkflowConfig): Promise<string | undefined> {
+async function deliverAndReport(config: ParentPrdWorkflowConfig): Promise<string | undefined> {
   const { repoContext } = config;
   if (!repoContext) return undefined;
 
@@ -133,4 +136,19 @@ export async function deliverParentPrdForWorkflow(config: ParentPrdWorkflowConfi
   record(config, `Parent PRD not delivered: ${delivery.detail}`, 'warn');
   postWarning(repoContext.issueTracker, config, delivery.detail);
   return undefined;
+}
+
+const deliveries = new WeakMap<ParentPrdWorkflowConfig, Promise<string | undefined>>();
+
+/**
+ * The delivered file's path, relative to the worktree, or `undefined` when nothing was delivered. The plan and scenario phases run
+ * side by side on one config, and a rate-limit wait re-runs both, so the first delivery, its warning included, answers every later call.
+ */
+export function deliverParentPrdForWorkflow(config: ParentPrdWorkflowConfig): Promise<string | undefined> {
+  const started = deliveries.get(config);
+  if (started) return started;
+
+  const delivery = deliverAndReport(config);
+  deliveries.set(config, delivery);
+  return delivery;
 }
