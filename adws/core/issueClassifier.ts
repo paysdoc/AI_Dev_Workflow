@@ -136,10 +136,17 @@ export async function classifyIssueForTrigger(
     const issue = await deps.fetchIssue(issueNumber);
     log(`classifyIssueForTrigger: issue #${issueNumber} title="${issue.title}", body length=${issue.body?.length ?? 0}`);
 
+    const labelReading = readAdwLabelNames(issue.labels);
+
+    // The triggers read a failed label fetch as no labels, so adw:none can show here first.
+    if (labelReading.optOut) {
+      log(`Issue #${issueNumber}: carries adw:none, skipping AI classification`, 'success');
+      return { outcome: 'opt_out', success: true, issueTitle: issue.title };
+    }
+
     // Deterministic adw:* label override — a single adw:<type> classification label
     // bypasses AI classification on EVERY spawn path. Multiple conflicting adw:<type>
     // labels fall through to the heuristic, unchanged.
-    const labelReading = readAdwLabelNames(issue.labels);
     if (labelReading.classification && !labelReading.conflict) {
       log(`Issue #${issueNumber}: adw:* label override -> ${labelReading.classification}, skipping AI classification`, 'success');
       return { outcome: 'issue_type', issueType: labelReading.classification, success: true, issueTitle: issue.title };

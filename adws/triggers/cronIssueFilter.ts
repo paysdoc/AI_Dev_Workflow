@@ -50,9 +50,13 @@ export interface OverlapDeferral {
  * deduped by the on-disk spawn gate (via `acquireIssueSpawnLock`). The merge
  * path uses the spawn lock on disk (via `shouldDispatchMerge`) rather than an
  * in-memory set.
+ *
+ * `isOptOutRemembered` answers for an issue this process opted out whose label
+ * could not be written. Like `spawns`, it gates only the fresh path.
  */
 export interface ProcessedSets {
   readonly spawns: ReadonlySet<number>;
+  readonly isOptOutRemembered?: (issue: CronIssue) => boolean;
 }
 
 /**
@@ -148,6 +152,10 @@ export function evaluateIssue(
     // concurrency guard for in-progress work.
     if (processed.spawns.has(issue.number)) {
       return { eligible: false, reason: 'processed' };
+    }
+    // Only a fresh issue goes to the classifier. One worked since its Opt-Out must stay open to take-over and merge.
+    if (processed.isOptOutRemembered?.(issue)) {
+      return { eligible: false, reason: 'opt_out_remembered' };
     }
     // Issues with a non-null adwId bypass the gate and reach the existing
     // takeover machinery (evaluated by evaluateCandidate).

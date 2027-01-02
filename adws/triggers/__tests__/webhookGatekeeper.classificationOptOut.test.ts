@@ -30,6 +30,8 @@ vi.mock('../../core/agentState', () => ({
 }));
 
 import { classifyAndSpawnWorkflow, persistInferredLabel } from '../webhookGatekeeper';
+import { isOptOutRemembered } from '../classificationOptOut';
+import type { LaunchBoundary } from '../../core';
 import { classifyIssueForTrigger } from '../../core/issueClassifier';
 import { REPO_INFO, TARGET_ARGS, makeBoundary } from './webhookGatekeeperFixtures';
 
@@ -64,39 +66,55 @@ describe('classifyAndSpawnWorkflow — an Opt-Out from Classification starts not
     expect(releaseIssueSpawnLockMock).toHaveBeenCalledWith(REPO_INFO, 61);
   });
 
-  it('comment and dependency-closure call shape (no label routing): spawns nothing, writes no label, releases the spawn lock and returns opted_out_by_classification', async () => {
+  it('comment and dependency-closure call shape (no label routing): writes adw:none, posts no comment, spawns nothing, releases the spawn lock and returns opted_out_by_classification', async () => {
     classifierAnswersOptOut();
     const boundary = makeBoundary();
 
     const outcome = await classifyAndSpawnWorkflow(62, boundary, TARGET_ARGS);
 
     expect(outcome).toBe('opted_out_by_classification');
+    expect(boundary.providers.issueTracker.applyLabel).toHaveBeenCalledExactlyOnceWith(62, 'adw:none');
+    expect(boundary.providers.issueTracker.commentOnIssue).not.toHaveBeenCalled();
     expect(spawnMock).not.toHaveBeenCalled();
-    expect(boundary.providers.issueTracker.applyLabel).not.toHaveBeenCalled();
     expect(releaseIssueSpawnLockMock).toHaveBeenCalledWith(REPO_INFO, 62);
   });
 
-  it('cron call shape (existing adwId, precomputed spawn_fresh, no label routing): spawns nothing, writes no label and releases the spawn lock the cron took', async () => {
+  it('cron call shape (existing adwId, precomputed spawn_fresh, no label routing): writes adw:none, posts no comment, spawns nothing, releases the spawn lock the cron took and returns opted_out_by_classification', async () => {
     classifierAnswersOptOut();
     const boundary = makeBoundary();
 
-    await classifyAndSpawnWorkflow(63, boundary, TARGET_ARGS, 'adw-prior', { kind: 'spawn_fresh' });
+    const outcome = await classifyAndSpawnWorkflow(63, boundary, TARGET_ARGS, 'adw-prior', { kind: 'spawn_fresh' });
 
+    expect(outcome).toBe('opted_out_by_classification');
+    expect(boundary.providers.issueTracker.applyLabel).toHaveBeenCalledExactlyOnceWith(63, 'adw:none');
+    expect(boundary.providers.issueTracker.commentOnIssue).not.toHaveBeenCalled();
     expect(spawnMock).not.toHaveBeenCalled();
-    expect(boundary.providers.issueTracker.applyLabel).not.toHaveBeenCalled();
     expect(releaseIssueSpawnLockMock).toHaveBeenCalledWith(REPO_INFO, 63);
   });
 
-  it('a failed adw:none write on issues.opened still spawns nothing, releases the lock and does not throw', async () => {
+  it.each([
+    ['issues.opened', 64, (boundary: LaunchBoundary) => classifyAndSpawnWorkflow(64, boundary, TARGET_ARGS, undefined, undefined, { persistInferredLabel: true })],
+    ['cron', 68, (boundary: LaunchBoundary) => classifyAndSpawnWorkflow(68, boundary, TARGET_ARGS, 'adw-prior', { kind: 'spawn_fresh' })],
+  ])('a failed adw:none write on the %s call shape spawns nothing, releases the lock, does not throw, and leaves the Opt-Out remembered', async (_shape, issueNumber, call) => {
     classifierAnswersOptOut();
     const boundary = makeBoundary({ applyLabel: vi.fn(() => { throw new Error('gh failed'); }) });
 
-    await expect(
-      classifyAndSpawnWorkflow(64, boundary, TARGET_ARGS, undefined, undefined, { persistInferredLabel: true }),
-    ).resolves.toBe('opted_out_by_classification');
+    await expect(call(boundary)).resolves.toBe('opted_out_by_classification');
 
     expect(spawnMock).not.toHaveBeenCalled();
-    expect(releaseIssueSpawnLockMock).toHaveBeenCalledWith(REPO_INFO, 64);
+    expect(releaseIssueSpawnLockMock).toHaveBeenCalledWith(REPO_INFO, issueNumber);
+    expect(isOptOutRemembered(REPO_INFO, { number: issueNumber, labels: [] })).toBe(true);
+  });
+
+  it('cron call shape: an issue that gained adw:none after the cron listed it is not sent to the classifier', async () => {
+    const boundary = makeBoundary({ fetchLabels: vi.fn(() => ['adw:none']) });
+
+    const outcome = await classifyAndSpawnWorkflow(69, boundary, TARGET_ARGS, undefined, { kind: 'spawn_fresh' });
+
+    expect(outcome).toBe('not_spawned');
+    expect(classifyIssueForTrigger).not.toHaveBeenCalled();
+    expect(spawnMock).not.toHaveBeenCalled();
+    expect(releaseIssueSpawnLockMock).toHaveBeenCalledWith(REPO_INFO, 69);
   });
 
   it('the Opt-Out branch does not consult isAdwRunningForIssue', async () => {
@@ -127,17 +145,26 @@ describe('classifyAndSpawnWorkflow — an Opt-Out from Classification starts not
     expect(boundary.providers.issueTracker.applyLabel).toHaveBeenCalledExactlyOnceWith(67, 'adw:chore');
     expect(outcome).toBe('spawned');
   });
+
+  it('control: an Issue Type on the cron call shape spawns its workflow and writes no label', async () => {
+    const boundary = makeBoundary();
+
+    const outcome = await classifyAndSpawnWorkflow(70, boundary, TARGET_ARGS, undefined, { kind: 'spawn_fresh' });
+
+    expect(spawnedScripts().some((a) => a.endsWith('adws/adwChore.tsx'))).toBe(true);
+    expect(boundary.providers.issueTracker.applyLabel).not.toHaveBeenCalled();
+    expect(outcome).toBe('spawned');
+  });
 });
 
 describe('persistInferredLabel', () => {
-  it('maps an Opt-Out to adw:none and an Issue Type to its adw:<type> label, and writes nothing without persistInferredLabel', () => {
+  it('writes the adw:<type> label of an Issue Type, and nothing without persistInferredLabel', () => {
     const tracker = { applyLabel: vi.fn() };
 
-    persistInferredLabel(1, { outcome: 'opt_out', success: true }, { persistInferredLabel: true }, tracker);
-    persistInferredLabel(2, { outcome: 'issue_type', issueType: '/bug', success: true }, { persistInferredLabel: true }, tracker);
-    persistInferredLabel(3, { outcome: 'opt_out', success: true }, {}, tracker);
-    persistInferredLabel(4, { issueType: '/bug', success: true }, undefined, tracker);
+    persistInferredLabel(1, { outcome: 'issue_type', issueType: '/bug', success: true }, { persistInferredLabel: true }, tracker);
+    persistInferredLabel(2, { outcome: 'issue_type', issueType: '/bug', success: true }, {}, tracker);
+    persistInferredLabel(3, { issueType: '/bug', success: true }, undefined, tracker);
 
-    expect(tracker.applyLabel.mock.calls).toEqual([[1, 'adw:none'], [2, 'adw:bug']]);
+    expect(tracker.applyLabel.mock.calls).toEqual([[1, 'adw:bug']]);
   });
 });

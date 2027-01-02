@@ -30,6 +30,7 @@ import { handleRetryDirective, buildRetryHandlerDeps } from './retryHandler';
 import { handleContinueDirective, buildContinueHandlerDeps } from './continueHandler';
 import { checkIssueEligibility } from './issueEligibility';
 import { classifyAndSpawnWorkflow, spawnDetached } from './webhookGatekeeper';
+import { isOptOutRemembered } from './classificationOptOut';
 import { registerAndGuard } from './cronProcessGuard';
 import { evaluateCandidate, type CandidateDecision } from './takeoverHandler';
 import { releaseIssueSpawnLock } from './spawnGate';
@@ -486,6 +487,7 @@ export async function checkAndTrigger(boundary: LaunchBoundary | null = cronBoun
   const issues = listCronOpenIssues(boundary.providers.issueTracker);
   const linkedPrs = fetchLinkedPRs(boundary.providers.codeHost);
   const labelRecovery = (issue: CronIssue) => evaluateLabelRecovery(issue, linkedPrs);
+  const heldByOptOut = (issue: CronIssue) => isOptOutRemembered(boundary.repoId, issue);
   const targetRepoArgs = buildTargetRepoArgs();
 
   // Scan all fetched issues for ## Cancel before filterEligibleIssues.
@@ -512,7 +514,7 @@ export async function checkAndTrigger(boundary: LaunchBoundary | null = cronBoun
   const { eligible: candidates, filteredAnnotations, overlapDeferrals } = filterEligibleIssues(
     issues,
     now,
-    { spawns: processedSpawns },
+    { spawns: processedSpawns, isOptOutRemembered: heldByOptOut },
     GRACE_PERIOD_MS,
     resolveIssueWorkflowStage,
     cancelledThisCycle,
@@ -578,6 +580,12 @@ export async function checkAndTrigger(boundary: LaunchBoundary | null = cronBoun
       continue;
     }
 
+    // Ticks overlap: another one may have opted this issue out after this tick listed it.
+    if (!adwId && heldByOptOut(issue)) {
+      log(`Issue #${issue.number}: opted out by Classification, not classifying it again`);
+      continue;
+    }
+
     // Enforce the takeover decision before any spawn. This is the sole gate
     // for all standard (non-merge) candidates so a future maintainer cannot
     // introduce a parallel pre-check that bypasses it.
@@ -620,7 +628,9 @@ export async function checkAndTrigger(boundary: LaunchBoundary | null = cronBoun
       : undefined;
     log(`Triggering ADW workflow for backlog issue #${issue.number}${adwId ? ` (resuming adwId=${adwId})` : ''}`, 'success');
     try {
-      await classifyAndSpawnWorkflow(issue.number, boundary, targetRepoArgs, adwId, takeoverDecision, labelRouting);
+      const outcome = await classifyAndSpawnWorkflow(issue.number, boundary, targetRepoArgs, adwId, takeoverDecision, labelRouting);
+      // Nothing was spawned. Left in the set, the issue would be ignored after a person relabels it for work.
+      if (outcome === 'opted_out_by_classification') processedSpawns.delete(issue.number);
     } catch (err) {
       if (err instanceof AuthRequiredError) {
         writeAuthGate({ adwId: adwId ?? null, issueNumber: issue.number, agentName: err.agentName });
