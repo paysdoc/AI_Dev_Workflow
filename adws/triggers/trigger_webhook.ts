@@ -21,6 +21,7 @@ import { checkIssueEligibility } from './issueEligibility';
 import { spawnDetached, classifyAndSpawnWorkflow, ensureCronProcess, logDeferral } from './webhookGatekeeper';
 import { extractPayloadLabelNames, routeIssueOpened } from './issueOpenedRouter';
 import { startDecisionPassesOnClose } from './issueClosedDecisionRouter';
+import { startParentPrdPassOnClose } from './issueClosedParentPrdRouter';
 import { resolveWebhookRepo, buildEventBoundary, selfHostBoundary } from './webhookRepoResolver';
 import type { LaunchBoundary } from '../core';
 import type { TargetRepoInfo } from '../types/issueTypes';
@@ -279,7 +280,11 @@ export function dispatchWebhookEvent(
     handleIssueClosedEvent(issueNumber, eventBoundary, cwd, webhookTargetRepoArgs)
       .then((result) => log(`Issue #${issueNumber} closed: worktrees=${result.worktreesRemoved}, branch=${result.branchDeleted}, status=${result.status}`))
       .catch((e) => reportWebhookEventFailure(eventContext, e));
-    if (eventBoundary) startDecisionPassesOnClose({ issueNumber, labelNames: extractPayloadLabelNames(issue), boundary: eventBoundary, onFailure: (e) => reportWebhookEventFailure(eventContext, e) });
+    if (eventBoundary) {
+      const onFailure = (e: unknown): void => reportWebhookEventFailure(eventContext, e);
+      startDecisionPassesOnClose({ issueNumber, labelNames: extractPayloadLabelNames(issue), boundary: eventBoundary, onFailure });
+      startParentPrdPassOnClose({ issueNumber, issueBody: (issue?.body as string) || '', boundary: eventBoundary, onFailure });
+    }
     jsonResponse(res, 200, { status: 'processing', issue: issueNumber });
     return;
   }
